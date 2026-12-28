@@ -237,7 +237,11 @@ enum Launch {
             ("54-room-tools", .room, { $0.pane = .room; $0.showInspector = true }),
             ("55-room-speaker", .room, { $0.layout.view = .speaker; $0.demoToast("Invite link copied.") }),
             ("56-room-share", .room, { $0.demoSharing(); $0.pictures.demoTiles([Tile(member: "ada.share", frames: 1, width: 1920, height: 1080)]) }),
-            ("57-room-captions", .room, { $0.captions.demo([("Ada", "Chapter six changed my mind."), ("You", "Same here.")]) }),
+            ("57-room-captions", .room, { model in
+                #if DEBUG
+                model.captions.demo([("Ada", "Chapter six changed my mind."), ("You", "Same here.")])
+                #endif
+            }),
             ("60-ended-left", .ended(.left), { _ in }),
             ("61-ended-not-now", .ended(.notNow), { $0.hostingForShots(false) }),
             ("90-failed-check", .failedCheck, { _ in }),
