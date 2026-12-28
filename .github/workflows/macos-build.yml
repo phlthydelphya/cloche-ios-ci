@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          targets: aarch64-apple-darwin
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
       # The engine only changes with rust/ and what builds it: a Swift-only change reuses it.
       - name: Reuse the engine when it hasn't changed
         id: engine
@@ -49,6 +49,14 @@ jobs:
           xcodebuild -project ClocheMac.xcodeproj -scheme Cloche
           -destination 'platform=macOS,arch=arm64'
           -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build
+      # Release for both kinds of Mac: proves the Intel slice links too.
+      - name: Build the universal app (Apple silicon and Intel)
+        working-directory: macos
+        run: |
+          xcodebuild -project ClocheMac.xcodeproj -scheme Cloche -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath build/release \
+            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+          lipo -info build/release/Build/Products/Release/Cloche.app/Contents/MacOS/Cloche
       - name: Unit tests
         working-directory: macos
         run: >-

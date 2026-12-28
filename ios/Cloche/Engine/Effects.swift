@@ -30,7 +30,7 @@ struct CameraEffects: Codable, Equatable {
 
 /// The camera effects on the camera's NV12 frames before they go to the room and the preview:
 /// Blur background, Auto low light, Reduce grain, Portrait light, Mirror my video and Follow.
-/// The person mask and the faces come from Vision on this iPhone, on their own queue, so the
+/// The person mask and the faces come from Vision on this device, on their own queue, so the
 /// camera never waits for them. Blur fails closed: while there is no mask, the whole frame is
 /// blurred. Nothing is kept beyond the latest mask.
 final class EffectsBox: @unchecked Sendable {

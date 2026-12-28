@@ -32,3 +32,10 @@ func stepText(_ step: Step, hosting: Bool) -> String {
     case .returned: return "The host moved you to the waiting room. Chat from before you stepped out isn't kept."
     }
 }
+
+/// What a person with no name is called, as on iOS and Android.
+let guestWord = "Guest"
+func shownName(_ p: Person) -> String { p.name ?? guestWord }
+
+/// The chat thread for the whole room; a direct thread is the other person's id.
+let roomThread = "room"

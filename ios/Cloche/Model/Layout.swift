@@ -36,7 +36,7 @@ enum Presentation: String, CaseIterable, Identifiable {
     }
 }
 
-/// How this member lays out the room, on this iPhone only, for the visit.
+/// How this member lays out the room, on this device only, for the visit.
 struct RoomLayout: Equatable {
     /// Dynamic on a phone: full-width rows fill the stage.
     var view = StageView.dynamic

@@ -58,3 +58,32 @@ final class LinkTests: XCTestCase {
         XCTAssertEqual(full?.height, 3)
     }
 }
+
+/// The room's rules the Mac shares with the iPhone (Layout.swift).
+@MainActor
+final class SharedLayoutTests: XCTestCase {
+    func testPinsAreCapped() {
+        var pins: [String] = []
+        for i in 0..<12 { pins = Layout.pin(pins, "p\(i)") }
+        XCTAssertEqual(pins.count, Layout.multiPinMax)
+        XCTAssertEqual(Layout.pin(pins, "p0").count, Layout.multiPinMax - 1)
+    }
+
+    func testShareTilesAreNotSeats() {
+        let me = Person(id: "me", name: "Jo", you: true, host: true, hand: false, camera: true, mic: true)
+        let tiles = [Tile(member: "ada.share", frames: 1, width: 1920, height: 1080)]
+        let seats = Layout.seats([me], tiles: tiles, cameraOn: true)
+        XCTAssertEqual(seats.map(\.id), ["me"])
+    }
+
+    func testScreenShareSize() {
+        let size = ScreenShare.size(CGSize(width: 1728, height: 1117), scale: 2)
+        XCTAssertEqual(max(size.width, size.height), 1920)
+        XCTAssertEqual(size.width % 2, 0)
+        XCTAssertEqual(size.height % 2, 0)
+    }
+
+    func testCaptionsNameTheMac() {
+        XCTAssertEqual(thisDevice, "Mac")
+    }
+}

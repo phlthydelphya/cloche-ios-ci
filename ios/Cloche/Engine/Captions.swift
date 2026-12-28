@@ -9,7 +9,7 @@ struct CaptionLine: Identifiable, Equatable {
     var done: Bool
 }
 
-/// Live captions, made on this iPhone and free for everyone. Each member's voice comes from
+/// Live captions, made on this device and free for everyone. Each member's voice comes from
 /// the engine (`Door.takeAudio`), and your own from the call's mic while it is on, and goes to
 /// Apple's speech recogniser with on-device recognition required, so no sound leaves the phone.
 /// Where on-device recognition isn't there for the language, captions say so and stay off.
@@ -84,7 +84,7 @@ final class Captions: ObservableObject {
         let r = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
         guard let r, r.supportsOnDeviceRecognition else {
             stop()
-            problem = "This iPhone can’t make captions on the device in your language, and Cloche doesn’t send the room’s sound anywhere."
+            problem = "This \(thisDevice) can’t make captions on the device in your language, and Cloche doesn’t send the room’s sound anywhere."
             return
         }
         recognizer = r

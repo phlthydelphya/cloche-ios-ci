@@ -50,6 +50,17 @@ struct RoomCommands: Commands {
             Button(model.handUp ? "Lower Hand" : "Raise Hand") { model.raiseHand() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(!model.inRoom)
+            Button(model.sharingScreen ? "Stop Sharing Screen" : "Share Screen…") { model.toggleShare() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(!model.inRoom)
+            Button(model.captions.on ? "Turn Captions Off" : "Turn Captions On") { model.toggleCaptions() }
+                .keyboardShortcut("c", modifiers: [.command, .option])
+                .disabled(!model.inRoom)
+            Button(model.floatingShown ? "Hide Floating Video" : "Float Video Over Other Apps") { model.toggleFloating() }
+                .keyboardShortcut("f", modifiers: [.command, .option])
+                .disabled(!model.inRoom)
+            Button(model.away ? "Come Back to the Sound" : "Step Away From the Sound") { model.stepAway() }
+                .disabled(!model.inRoom)
             Divider()
             Button("Who's Here") { model.show(.people) }
                 .keyboardShortcut("1", modifiers: [.command, .option])
@@ -57,12 +68,24 @@ struct RoomCommands: Commands {
             Button("Chat") { model.show(.chat) }
                 .keyboardShortcut("2", modifiers: [.command, .option])
                 .disabled(!model.inRoom)
+            if model.amModerator {
+                Button("At the Door") { model.show(.door) }
+                    .keyboardShortcut("3", modifiers: [.command, .option])
+                    .disabled(!model.inRoom)
+                Button("Room Tools") { model.show(.room) }
+                    .keyboardShortcut("4", modifiers: [.command, .option])
+                    .disabled(!model.inRoom)
+            }
             Button("Copy Invite Link") { model.copyInvite() }
                 .disabled(model.inviteLink == nil)
             Divider()
             Button("Step Out") { model.leave() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])
                 .disabled(!model.inRoom)
+        }
+        CommandGroup(replacing: .help) {
+            Button("Cloche Tour") { model.showTour = true }
+            Button("Show the Welcome Again") { model.showWelcomeAgain() }
         }
         CommandGroup(after: .pasteboard) {
             Divider()
@@ -76,10 +99,11 @@ struct RoomCommands: Commands {
     }
 }
 
-/// Cloche's Settings window: General, Hosting and About, as a Mac app's Settings are.
+/// Cloche's Settings window: General, Camera and Sound, Privacy, Hosting and About.
 struct SettingsView: View {
     @EnvironmentObject private var model: MacModel
     @AppStorage("look") private var look: Look = .system
+    @State private var alerts = Alerts.on
 
     var body: some View {
         TabView {
@@ -91,10 +115,54 @@ struct SettingsView: View {
                 Text("The room's stage stays dark in every look, so faces read well.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Button("Show the Welcome Again") { model.showWelcomeAgain() }
+                Toggle("Tell me about knocks and messages while Cloche is in the background", isOn: $alerts)
+                    .onChange(of: alerts) {
+                        Alerts.on = alerts
+                        if alerts { Alerts.ask() }
+                    }
+                HStack {
+                    Button("Show the Welcome Again") { model.showWelcomeAgain() }
+                    Button("Take the Tour") { model.showTour = true }
+                }
             }
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "gearshape") }
+
+            Form {
+                Section("Camera") {
+                    Picker("Camera", selection: $model.cameraID) {
+                        Text("The Mac's own").tag("")
+                        ForEach(MacCamera.devices, id: \.uniqueID) { Text($0.localizedName).tag($0.uniqueID) }
+                    }
+                    EffectsPanel()
+                }
+                Section("Sound") {
+                    Text("Cloche uses the microphone and speakers chosen in System Settings, with echo cancelling and noise reduction on.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Button("Open Sound Settings…") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") { NSWorkspace.shared.open(url) }
+                        }
+                        Button("Play a Test Sound") { NSSound(named: "Glass")?.play() }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("Camera and Sound", systemImage: "video") }
+
+            Form {
+                Toggle("Keep Cloche out of screenshots and screen recordings", isOn: $model.protectScreen)
+                Text("A host can ask the whole room for this too. A camera pointed at a screen still can't be stopped.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Toggle("Show the host a small picture while I knock", isOn: $model.peekWhileKnocking)
+                Text("Names, rooms, links and chat never touch this Mac's disk.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("Privacy", systemImage: "hand.raised") }
 
             Form {
                 TextField("Server", text: $model.server, prompt: Text(defaultHostOrigin))
@@ -111,6 +179,7 @@ struct SettingsView: View {
                         Text("None")
                     }
                 }
+                Toggle("Ask every room I open to keep off screenshots", isOn: $model.askNoCapture)
             }
             .formStyle(.grouped)
             .tabItem { Label("Hosting", systemImage: "server.rack") }
@@ -118,14 +187,14 @@ struct SettingsView: View {
             Form {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                 LabeledContent("Engine", value: "The same as Cloche for iPhone, Android, Windows and Linux")
-                Text("Names, rooms, links and chat never touch this Mac's disk.")
+                Text("Privacy never costs extra.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             .formStyle(.grouped)
             .tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(width: 520, height: 320)
+        .frame(width: 560, height: 520)
     }
 }
 
@@ -160,11 +229,15 @@ enum Launch {
             ("21-home-problem", .home, { $0.problem = End.badInvite.message }),
             ("30-get-ready-knock", .ready(link: "https://getcloche.app/r/book-club#abc", host: false), { _ in }),
             ("31-get-ready-host", .ready(link: defaultHostOrigin, host: true), { _ in }),
-            ("40-knocking", .walking(.knocking), { $0.hostingForShots(false) }),
-            ("50-room", .room, { _ in }),
+            ("40-knocking", .walking(.knocking), { $0.hostingForShots(false); $0.demoHostNote() }),
+            ("50-room", .room, { $0.demoReaction() }),
             ("51-room-people", .room, { $0.pane = .people; $0.showInspector = true }),
             ("52-room-chat", .room, { $0.pane = .chat; $0.showInspector = true }),
             ("53-room-door", .room, { $0.pane = .door; $0.showInspector = true }),
+            ("54-room-tools", .room, { $0.pane = .room; $0.showInspector = true }),
+            ("55-room-speaker", .room, { $0.layout.view = .speaker; $0.demoToast("Invite link copied.") }),
+            ("56-room-share", .room, { $0.demoSharing(); $0.pictures.demoTiles([Tile(member: "ada.share", frames: 1, width: 1920, height: 1080)]) }),
+            ("57-room-captions", .room, { $0.captions.demo([("Ada", "Chapter six changed my mind."), ("You", "Same here.")]) }),
             ("60-ended-left", .ended(.left), { _ in }),
             ("61-ended-not-now", .ended(.notNow), { $0.hostingForShots(false) }),
             ("90-failed-check", .failedCheck, { _ in }),

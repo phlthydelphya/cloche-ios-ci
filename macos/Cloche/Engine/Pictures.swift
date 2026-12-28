@@ -12,6 +12,10 @@ final class Pictures: ObservableObject {
     }
 
     @Published private(set) var frames: [String: Frame] = [:]
+    /// The room's cameras and shares now, as the engine counts them.
+    @Published private(set) var tiles: [Tile] = []
+    /// This member's own mic, 0 to 1, while it is on.
+    @Published private(set) var myLevel: Double = 0
     private var seen: [String: UInt64] = [:]
     private var shown = Set<String>()
     private var buffer = [UInt8]()
@@ -31,6 +35,8 @@ final class Pictures: ObservableObject {
         timer = nil
         door = nil
         frames = [:]
+        tiles = []
+        myLevel = 0
         seen = [:]
         shown = []
     }
@@ -38,6 +44,9 @@ final class Pictures: ObservableObject {
     private func tick() {
         guard let door else { return }
         let tiles = door.tiles()
+        if tiles.map(\.member) != self.tiles.map(\.member) { self.tiles = tiles }
+        let level = door.micLevel() ?? 0
+        if abs(level - myLevel) > 0.05 { myLevel = level }
         let members = Set(tiles.map(\.member))
         for member in members.subtracting(shown) { door.show(member, true) }
         for member in shown.subtracting(members) {
@@ -52,6 +61,9 @@ final class Pictures: ObservableObject {
             frames[member] = Frame(image: image, degrees: f.degrees)
         }
     }
+
+    /// A share's tile for a screenshot, with no door.
+    func demoTiles(_ t: [Tile]) { tiles = t }
 
     /// BGRA rows `width * 4` apart, as cloche_video_frame writes them.
     nonisolated static func image(_ bytes: [UInt8], width: Int, height: Int) -> CGImage? {

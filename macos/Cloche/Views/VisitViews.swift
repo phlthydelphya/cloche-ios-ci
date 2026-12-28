@@ -3,6 +3,7 @@ import SwiftUI
 /// Getting ready: the camera's picture, the camera and mic, then the knock or the open.
 struct ReadyView: View {
     @EnvironmentObject private var model: MacModel
+    @EnvironmentObject private var meter: MicMeter
     @Environment(\.rendering) private var rendering
     let link: String
     let host: Bool
@@ -12,7 +13,7 @@ struct ReadyView: View {
             ZStack {
                 Rectangle().fill(Cl.slate)
                 if model.cameraOn && !rendering {
-                    CameraPreview(session: model.camera.session)
+                    CameraPreview(camera: model.camera)
                 } else {
                     VStack(spacing: 10) {
                         Image(systemName: model.cameraOn ? "video" : "video.slash")
@@ -24,6 +25,20 @@ struct ReadyView: View {
             }
             .aspectRatio(16 / 10, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(alignment: .bottomLeading) {
+                HStack(spacing: 8) {
+                    Image(systemName: model.micOn ? "mic.fill" : "mic.slash.fill")
+                    Gauge(value: model.micOn ? meter.level : 0) { EmptyView() }
+                        .gaugeStyle(.accessoryLinearCapacity)
+                        .tint(Cl.pistachio)
+                        .frame(width: 120)
+                }
+                .foregroundStyle(.white)
+                .padding(10)
+                .background(Cl.dock.opacity(0.75), in: Capsule())
+                .padding(12)
+                .accessibilityLabel("Microphone level")
+            }
             .frame(maxWidth: 640)
 
             VStack(alignment: .leading, spacing: 18) {
@@ -34,11 +49,23 @@ struct ReadyView: View {
                 Form {
                     TextField("Your name", text: $model.name)
                     Toggle("Camera", isOn: $model.cameraOn)
+                    if MacCamera.devices.count > 1 {
+                        Picker("Which camera", selection: $model.cameraID) {
+                            ForEach(MacCamera.devices, id: \.uniqueID) { Text($0.localizedName).tag($0.uniqueID) }
+                        }
+                    }
                     Toggle("Microphone", isOn: $model.micOn)
+                    if !host {
+                        Toggle("Show the host a small picture while you knock", isOn: $model.peekWhileKnocking)
+                    }
                 }
                 .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
                 .scrollDisabled(true)
-                .frame(maxWidth: 360, maxHeight: 190)
+                .frame(maxWidth: 380, maxHeight: host ? 190 : 230)
+                Text("Only you see this. You can go in with your camera and mic resting.")
+                    .font(.callout)
+                    .foregroundStyle(Cl.inkSoft)
                 if let problem = model.problem {
                     Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(Cl.error)
                 }
@@ -59,6 +86,7 @@ struct ReadyView: View {
             guard !rendering else { return }
             _ = await MacCamera.askAccess()
             model.camera.start()
+            meter.start()
         }
     }
 
@@ -82,10 +110,29 @@ struct WalkingView: View {
                 .font(.title3)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 460)
+            if step == .knocking, let count = model.doorCount {
+                Text(countLine(count)).foregroundStyle(Cl.inkSoft)
+            }
+            if step == .knocking, let note = model.hostNote {
+                Panel {
+                    Label("A note from the host", systemImage: "note.text").font(.headline)
+                    Text(note)
+                }
+                .frame(maxWidth: 420)
+            }
             Button(model.hosting ? "Cancel" : "Stop Knocking") { model.leave() }
                 .keyboardShortcut(.cancelAction)
         }
         .padding(40)
+    }
+}
+
+private func countLine(_ c: DoorCount) -> String {
+    switch c {
+    case .justYou: return "You're the only one waiting."
+    case .few: return "A few people are waiting."
+    case .several: return "Several people are waiting."
+    case .many: return "Lots of people are waiting."
     }
 }
 

@@ -1,7 +1,8 @@
 # XcodeGen spec for the native macOS app: `xcodegen generate` in this folder,
 # after build-macos-engine.sh. It runs on the same engine and C ABI as the iOS
-# app (rust/ios) and shares its engine glue (ios/Cloche/Engine: Door, RoomEvent,
-# FileEvent), so a change to the engine's lines reaches both apps together.
+# app (rust/ios) and shares its platform-neutral Swift (ios/Cloche/Engine: Door,
+# RoomEvent, FileEvent, Captions, Effects; ios/Cloche/Model: Layout, FileShare), so
+# a change to the engine's lines or the room's rules reaches both apps together.
 name: ClocheMac
 options:
   deploymentTarget:
@@ -22,6 +23,14 @@ targets:
         group: Shared
       - path: ../ios/Cloche/Engine/FileEvent.swift
         group: Shared
+      - path: ../ios/Cloche/Engine/Captions.swift
+        group: Shared
+      - path: ../ios/Cloche/Engine/Effects.swift
+        group: Shared
+      - path: ../ios/Cloche/Model/Layout.swift
+        group: Shared
+      - path: ../ios/Cloche/Model/FileShare.swift
+        group: Shared
     entitlements:
       path: Cloche/Cloche.entitlements
       properties:
@@ -41,11 +50,16 @@ targets:
         LSApplicationCategoryType: public.app-category.social-networking
         NSCameraUsageDescription: Cloche uses the camera so the people in your room can see you.
         NSMicrophoneUsageDescription: Cloche uses the microphone so the people in your room can hear you.
+        NSSpeechRecognitionUsageDescription: Cloche turns what people in your room say into captions on this Mac. The sound never leaves it.
     dependencies:
       - framework: build/ClocheEngine.xcframework
         embed: false
       # What libwebrtc links on macOS (third_party/livekit/webrtc-sys/build.rs, "macos").
       - sdk: AppKit.framework
+      - sdk: CoreImage.framework
+      - sdk: Speech.framework
+      - sdk: UserNotifications.framework
+      - sdk: Vision.framework
       - sdk: AudioToolbox.framework
       - sdk: AVFoundation.framework
       - sdk: CoreAudio.framework
@@ -77,8 +91,8 @@ targets:
         SWIFT_VERSION: "5.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_HARDENED_RUNTIME: YES
-        # The engine is built for Apple silicon only (build-macos-engine.sh).
-        ARCHS: arm64
+        # Apple silicon and Intel: the engine is one universal library (build-macos-engine.sh).
+        ARCHS: $(ARCHS_STANDARD)
         # Loads the Objective-C categories inside the static libwebrtc.
         OTHER_LDFLAGS:
           - $(inherited)
@@ -95,6 +109,6 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: app.getcloche.cloche.mac.tests
         SWIFT_VERSION: "5.0"
-        ARCHS: arm64
+        ARCHS: $(ARCHS_STANDARD)
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Cloche.app/Contents/MacOS/Cloche
         BUNDLE_LOADER: $(TEST_HOST)
