@@ -2,160 +2,123 @@ import SwiftUI
 import UIKit
 
 /**
- Home (the boards' two doors): a greeting, then Host and Knock as two cards. Host opens getting
- ready; Knock takes an invite link from the clipboard, or asks for one in its card.
+ Home, as the phone boards draw it: the sunrise over the cloche, "nobody's listening.", then the
+ two doors. Open your room goes to getting ready as the host; the link field and Knock take an
+ invite, pasted, shared in or copied.
  */
 struct HomeView: View {
     @ObservedObject var model: CallModel
     var initial = ""
     let onSettings: () -> Void
 
-    @State private var knocking = false
     @State private var link = ""
-    @State private var sharedIn = false
-    @Environment(\.colorScheme) private var scheme
+    @State private var problem: String?
+    @FocusState private var typing: Bool
 
     var body: some View {
-        HomePage {
-            HStack(spacing: 8) {
-                ClocheMark().frame(width: 28, height: 28)
-                Text("Cloche").font(.cl(.title3, .bold))
-                Spacer()
-                Button(action: onSettings) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 19, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(Cl.surface))
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel("Preferences")
-            }
-            .frame(minHeight: 48)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Heading(String(greeting(model.name).dropLast()))
-                Text("Keep your friends cloche.").font(.cl(.title3)).foregroundStyle(Cl.inkSoft)
-            }
-            .padding(.top, 8)
-
-            DoorCard(word: "Host", symbol: "plus.bubble", line: "Start a room and choose who comes in.", ground: Cl.surfaceRaised) {
-                PrimaryPill("Pull up a chair") { model.toHostRoom(model.hostServer) }
-                    .accessibilityIdentifier("host")
-            }
-            .tourMark("Host")
-
-            DoorCard(word: "Knock", symbol: "door.left.hand.closed", line: "With your invite link.", ground: Cl.surface) {
-                if knocking {
-                    KnockPanel(link: $link, sharedIn: sharedIn, model: model) {
-                        knocking = false
-                        link = ""
+        GeometryReader { g in
+            let sky = min(352, max(220, g.size.height * 0.40))
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ZStack(alignment: .top) {
+                        Sunrise().frame(height: sky)
+                        header.padding(.top, 8)
                     }
-                } else {
-                    Button("Knock", action: knock)
-                        .buttonStyle(KnockStyle())
+                    .frame(height: sky)
+                    Horizon().padding(.horizontal, -24)
+                    VStack(alignment: .leading, spacing: 16) {
+                        BoardHeading(text: "nobody’s\n", lit: "listening.", size: min(62, g.size.width * 0.159), alignment: .leading)
+                            .padding(.top, 32)
+                        Text("Not even us. Video rooms for people you actually invited.")
+                            .font(.board(17, .semibold))
+                            .foregroundStyle(Cl.inkSoft)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 12)
+                        BoardPill("open your room", symbol: "door.left.hand.open") { model.toHostRoom(model.hostServer) }
+                            .accessibilityIdentifier("host")
+                            .tourMark("Host")
+                        knockField.tourMark("Knock")
+                        if let problem {
+                            Text(problem).font(.board(14, .bold)).foregroundStyle(Cl.error).frame(maxWidth: .infinity)
+                        }
+                        HStack(spacing: 7) {
+                            Glyph("lock.fill", size: 15, ink: Cl.inkSoft, accent: Cl.accent)
+                            Text("privacy: $0.00 extra").font(.board(14, .bold)).foregroundStyle(Cl.inkSoft)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Privacy never costs extra")
+                    }
+                    .padding(.bottom, 16)
                 }
+                .padding(.horizontal, 24)
+                .frame(maxWidth: 520)
+                .frame(minHeight: g.size.height, alignment: .top)
+                .frame(maxWidth: .infinity)
             }
-            .tourMark("Knock")
-
-            Spacer(minLength: 24)
-            HStack(spacing: 8) {
-                Image(systemName: "lock.fill").font(.caption)
-                Text("Privacy never costs extra.").font(.cl(.caption))
-            }
-            .foregroundStyle(Cl.inkSoft)
-            .frame(maxWidth: .infinity)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .onAppear {
-            if !initial.isEmpty {
-                link = initial
-                sharedIn = true
-                knocking = true
-            }
-        }
+        .background(Cl.ground.ignoresSafeArea())
+        .foregroundStyle(Cl.ink)
+        .tint(Cl.tangerine)
+        .onAppear { if !initial.isEmpty { link = initial } }
     }
 
-    /// Knock: the copied invite goes straight to getting ready; else the card asks for the link.
+    private var header: some View {
+        HStack(spacing: 8) {
+            ClocheMark(ink: Cl.ink, accent: Cl.accent, lineWidth: 2.4).frame(width: 28, height: 28)
+            Text("cloche").font(.board(23)).tracking(-0.7)
+            Spacer()
+            RoundButton(symbol: "gearshape.fill", label: "Preferences", action: onSettings)
+        }
+        .frame(minHeight: 48)
+        .accessibilityElement(children: .contain)
+    }
+
+    /// The link field with Knock inside it, the boards' second door.
+    private var knockField: some View {
+        HStack(spacing: 0) {
+            TextField("", text: $link, prompt: Text("got a link?").foregroundColor(Cl.inkSoft))
+                .font(.board(17, .bold))
+                .foregroundStyle(Cl.ink)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .focused($typing)
+                .onSubmit(knock)
+                .onChange(of: link) { _ in problem = nil }
+                .padding(.leading, 20)
+                .accessibilityLabel("Invite link")
+            Button(action: knock) {
+                Text("knock").font(.board(17)).foregroundStyle(Cl.keyInk)
+                    .padding(.horizontal, 24)
+                    .frame(minHeight: 52)
+                    .background(Capsule().fill(Cl.keyFill))
+            }
+            .buttonStyle(SquishStyle())
+            .accessibilityHint(link.isEmpty ? "Knocks with the invite link you copied" : "")
+        }
+        .padding(6)
+        .frame(minHeight: 64)
+        .background(Capsule().fill(Cl.surface))
+    }
+
+    /// Knock: the typed or shared link, else the copied one; else ask for one.
     private func knock() {
-        let copied = UIPasteboard.general.hasURLs || UIPasteboard.general.hasStrings
-            ? (UIPasteboard.general.url?.absoluteString ?? UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            : ""
-        if model.isInvite(copied) || model.isRoomLink(copied) {
-            model.toGreenRoom(copied)
+        var candidate = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        if candidate.isEmpty {
+            let pb = UIPasteboard.general
+            candidate = (pb.url?.absoluteString ?? pb.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if model.isInvite(candidate) || model.isRoomLink(candidate) {
+            typing = false
+            model.toGreenRoom(candidate)
+        } else if link.isEmpty {
+            problem = "Paste the invite link you were sent."
+            typing = true
         } else {
-            link = ""
-            sharedIn = false
-            knocking = true
-        }
-    }
-}
-
-/// The Knock card's own button: whipped cream with a hairline, apart from Host's tangerine.
-private struct KnockStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: configuration.isPressed ? 16 : 28, style: .continuous)
-        configuration.label
-            .font(.cl(.headline, .bold))
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .foregroundStyle(Cl.ink)
-            .background(shape.fill(Cl.ground))
-            .overlay(shape.strokeBorder(Cl.hairline, lineWidth: 1))
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.spring(response: 0.32, dampingFraction: 0.55), value: configuration.isPressed)
-    }
-}
-
-/// One of Home's two doors: its word with its symbol on a tile, a line under it, then what it does.
-private struct DoorCard<Action: View>: View {
-    let word: String
-    let symbol: String
-    let line: String
-    let ground: Color
-    @ViewBuilder let action: () -> Action
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(word).font(.cl(.title, .bold))
-                Spacer()
-                Image(systemName: symbol)
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(Cl.accent)
-                    .frame(width: 56, height: 56)
-                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Cl.ground))
-                    .accessibilityHidden(true)
-            }
-            Text(line).font(.cl(.body)).foregroundStyle(Cl.inkSoft)
-            action()
-        }
-        .padding(22)
-        .background(RoundedRectangle(cornerRadius: 32, style: .continuous).fill(ground))
-    }
-}
-
-/// Knock, asking for the link, inside the Knock card: the field, then Cancel and Knock as a pair.
-private struct KnockPanel: View {
-    @Binding var link: String
-    let sharedIn: Bool
-    @ObservedObject var model: CallModel
-    let onCancel: () -> Void
-
-    var body: some View {
-        let valid = model.isInvite(link) || model.isRoomLink(link)
-        VStack(spacing: 10) {
-            LabeledField(
-                label: "Invite link",
-                text: $link,
-                help: sharedIn ? "The invite you were sent. Knock when you're ready." : "No link was copied. Paste the one you were sent.",
-                placeholder: "getcloche.app/r/…",
-                error: !link.isEmpty && !valid ? "That isn't a Cloche invite link." : nil,
-                keyboard: .URL,
-                capitalization: .never,
-                submit: .go
-            ) { if valid { model.toGreenRoom(link) } }
-            HStack(spacing: 4) {
-                Button("Cancel", action: onCancel).buttonStyle(PillStyle(kind: .outline))
-                Button("Knock") { model.toGreenRoom(link) }.buttonStyle(PillStyle(kind: .primary)).disabled(!valid)
-            }
+            problem = "That isn't a Cloche invite link."
         }
     }
 }

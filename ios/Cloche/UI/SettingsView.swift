@@ -15,7 +15,7 @@ struct SettingsView: View {
                     Picker("Theme", selection: $model.look) {
                         ForEach(Look.allCases) { Text($0.label).tag($0) }
                     }
-                    Text("The room itself is always dark: faces read best on it.").font(.cl(.footnote)).foregroundStyle(Cl.inkSoft)
+                    Text("Cream in the light; cocoa or aubergine in the dark. The faces in the room always sit on dark.").font(.cl(.footnote)).foregroundStyle(Cl.inkSoft)
                 }
                 Section {
                     Picker("Seat colour", selection: $model.seatTone) {

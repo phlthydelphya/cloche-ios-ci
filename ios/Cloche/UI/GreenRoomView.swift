@@ -55,8 +55,9 @@ struct MicBars: View {
 }
 
 /**
- Getting ready: the camera's picture, the camera and mic on or resting, which camera, the mic's
- level, and the sound settings. The room's rules, read from its meta, hold Knock until they are met.
+ Getting ready, as the phone boards draw it: your camera filling the top, Back and Flip over it,
+ the mic and camera under it, and a sheet with "check your face.", your name, the sound and the
+ way in. The room's rules, read from its meta, hold Knock until they are met.
  */
 struct GreenRoomView: View {
     @ObservedObject var model: CallModel
@@ -70,64 +71,23 @@ struct GreenRoomView: View {
     @State private var asked = Permissions.camera != .notDetermined && Permissions.mic != .notDetermined
     @State private var name = ""
     @State private var roomName = ""
-    @State private var sound = false
     @StateObject private var meter = MicMeter()
 
     private var camera: Bool { !tour && cameraOk && model.setup.camera }
     private var mic: Bool { !tour && micOk && model.setup.mic }
+    private var named: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
-        HomePage {
-            BackLabel(host ? "Getting ready" : "Knock") { host ? model.toStart() : model.toStart(link) }
-            VStack(alignment: .leading, spacing: 8) {
-                Heading(host ? "A room with a you" : "Come in.")
-                if !host { BodyText("The room key inside your invite link stays on this device.") }
+        GeometryReader { g in
+            let h = g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom
+            ZStack(alignment: .top) {
+                preview(height: h * 0.64, top: g.safeAreaInsets.top, lift: h * 0.081)
+                    .tourMark("preview")
+                sheet.padding(.top, h * 0.583)
             }
-            if !tour && (!cameraOk || !micOk) {
-                BodyText("Cloche needs your camera and microphone so people in the room can see and hear you. It doesn't record anything, and nothing is kept on this iPhone after the call.")
-                if asked {
-                    BodyText("You can still go in. You can turn them on later in Settings.")
-                    OutlinePill("Open Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    }
-                } else {
-                    OutlinePill("Allow camera and microphone") {
-                        Task {
-                            let r = await Permissions.ask()
-                            cameraOk = r.camera
-                            micOk = r.mic
-                            asked = true
-                            startDevices()
-                        }
-                    }
-                }
-            }
-            preview
-            DisclosureGroup(isExpanded: $sound) {
-                soundSettings.padding(.top, 8)
-            } label: {
-                Text("Sound settings").font(.cl(.body, .semibold))
-            }
-            .tint(Cl.ink)
-            LabeledField(
-                label: "The name you actually like",
-                text: $name,
-                help: host ? "It's how the room sees you." : "Add your name so the host knows who's knocking.",
-                placeholder: "Your name",
-                capitalization: .words
-            )
-            if host {
-                LabeledField(label: "Name the room", text: Binding(get: { roomName }, set: { roomName = String($0.prefix(Engine.roomNameMax)) }),
-                             help: "Only people with the link will see it.", placeholder: "Optional")
-                BodyText("Anyone with this link can knock. You decide who comes in.")
-                PrimaryPill("Pull up a chair", enabled: !name.trimmingCharacters(in: .whitespaces).isEmpty && !tour) {
-                    model.host(link, name: name, mic: micOk, camera: cameraOk, roomName: roomName)
-                }
-            } else {
-                metaLines
-                PrimaryPill("Knock", enabled: canKnock) { model.knock(link, name: name, mic: micOk, camera: cameraOk) }
-            }
+            .ignoresSafeArea(.container, edges: .top)
         }
+        .background(Cl.ground.ignoresSafeArea())
         .onAppear {
             name = model.name
             startDevices()
@@ -147,6 +107,134 @@ struct GreenRoomView: View {
         if mic { meter.start() } else { meter.stop() }
     }
 
+    private func back() { host ? model.toStart() : model.toStart(link) }
+
+    /// The camera's picture on slate, or your shape when it rests, with the controls over it.
+    private func preview(height: CGFloat, top: CGFloat, lift: CGFloat) -> some View {
+        ZStack {
+            Cl.slate
+            if camera {
+                CameraPreview(session: model.camera.session)
+                    .scaleEffect(x: model.setup.front ? -1 : 1, y: 1)
+            } else {
+                Initial(id: "you", name: name.isEmpty ? "?" : name, size: 150, tone: model.seatTone)
+                    .padding(.bottom, lift + 40)
+            }
+            VStack(spacing: 0) {
+                HStack {
+                    RoundButton(symbol: "chevron.backward", label: "Back", fill: Cl.slateRaised, ink: Cl.whippedCream, accent: Cl.saffron, action: back)
+                    Spacer()
+                    Text("only you can see this")
+                        .font(.board(13, .heavy)).foregroundStyle(Cl.whippedCream)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Capsule().fill(Cl.slateRaised))
+                    Spacer()
+                    if camera && Camera.canFlip {
+                        RoundButton(symbol: "arrow.triangle.2.circlepath.camera", label: model.setup.front ? "Use the back camera" : "Use the front camera",
+                                    fill: Cl.slateRaised, ink: Cl.whippedCream, accent: Cl.saffron) { model.flip() }
+                    } else {
+                        Color.clear.frame(width: 48, height: 48)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, top + 8)
+                Spacer()
+                HStack(spacing: 14) {
+                    if micOk || tour {
+                        MicButton(on: model.setup.mic, size: 64) { model.change { $0.mic.toggle() } }
+                    }
+                    if cameraOk || tour {
+                        CreamButton(symbol: model.setup.camera ? "video.fill" : "video.slash.fill", label: "Camera", on: model.setup.camera, size: 60) {
+                            model.change { $0.camera.toggle() }
+                        }
+                    }
+                    if mic { MicBars(level: meter.level).padding(.leading, 4) }
+                }
+                .padding(.bottom, lift)
+            }
+        }
+        .frame(height: height)
+        .clipped()
+        .environment(\.colorScheme, .dark)
+    }
+
+    /// The sheet under the picture.
+    private var sheet: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 12) {
+                Grabber().padding(.top, 12)
+                BoardHeading(text: host ? "check your face." : "come in.", size: 40).padding(.top, 8)
+                if !host { line("The room key inside your invite link stays on this iPhone.") }
+                permissions
+                BoardField(label: "Your name", text: $name, placeholder: host ? "the name you actually like" : "your name, so they know who’s knocking", capitalization: .words)
+                if host {
+                    BoardField(label: "Name the room", text: Binding(get: { roomName }, set: { roomName = String($0.prefix(Engine.roomNameMax)) }), placeholder: "name the room (optional)")
+                }
+                soundMenu
+                if !host { metaLines }
+                if host {
+                    BoardPill("walk in like you own it", symbol: "door.left.hand.open", enabled: named && !tour) {
+                        model.host(link, name: name, mic: micOk, camera: cameraOk, roomName: roomName)
+                    }
+                    line("Anyone with your link can knock. You decide who comes in.")
+                } else {
+                    BoardPill("knock", symbol: "hand.wave.fill", enabled: canKnock) { model.knock(link, name: name, mic: micOk, camera: cameraOk) }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(SheetGround())
+        .foregroundStyle(Cl.ink)
+        .tint(Cl.tangerine)
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text).font(.board(15, .semibold)).foregroundStyle(Cl.inkSoft).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var permissions: some View {
+        if !tour && (!cameraOk || !micOk) {
+            line("Cloche needs your camera and microphone so the room can see and hear you. It records nothing, and keeps nothing on this iPhone after the call.")
+            if asked {
+                BoardPill("open settings", symbol: "gearshape.fill", kind: .soft, height: 48) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+            } else {
+                BoardPill("allow camera and mic", symbol: "video.fill", kind: .soft, height: 48) {
+                    Task {
+                        let r = await Permissions.ask()
+                        cameraOk = r.camera
+                        micOk = r.mic
+                        asked = true
+                        startDevices()
+                    }
+                }
+            }
+        }
+    }
+
+    /// Sound: where it plays, and the noise filter, in a menu on the boards' soft pill.
+    private var soundMenu: some View {
+        Menu {
+            Toggle("Reduce background noise", isOn: Binding(get: { model.setup.quiet }, set: { on in model.change { $0.quiet = on } }))
+            Text("Plays through \(CallAudio.route). Change it in Control Center.")
+        } label: {
+            HStack(spacing: 8) {
+                Glyph("speaker.wave.2.fill", size: 22)
+                Text("sound: \(CallAudio.route.lowercased())").font(.board(16, .bold)).lineLimit(1)
+            }
+            .foregroundStyle(Cl.ink)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Capsule().fill(Cl.surface))
+        }
+        .accessibilityLabel("Sound settings, plays through \(CallAudio.route)")
+    }
+
     private var unmet: String? {
         guard case .open(let rules?) = model.meta else { return nil }
         if rules.camera == .on && !camera { return Camera.hasCamera ? "This room asks for cameras on. Turn yours on to knock." : "This room asks for cameras on, and this iPhone has none." }
@@ -157,7 +245,7 @@ struct GreenRoomView: View {
     }
 
     private var canKnock: Bool {
-        guard !name.trimmingCharacters(in: .whitespaces).isEmpty, case .open = model.meta else { return false }
+        guard named, case .open = model.meta else { return false }
         return unmet == nil
     }
 
@@ -166,73 +254,59 @@ struct GreenRoomView: View {
         case nil:
             HStack(spacing: 12) {
                 ProgressView().tint(Cl.tangerine)
-                BodyText("Checking the room…")
+                Text("Checking the room…").font(.board(15, .semibold)).foregroundStyle(Cl.inkSoft)
             }
         case .missing?, .badLink?:
-            BodyText("This room has ended, or the link is old. Ask the host for a new one.")
+            line("This room has ended, or the link is old. Ask the host for a new one.")
         case .offline?:
-            BodyText("We can’t reach the room. Check your connection and try again.")
-            OutlinePill("Try again") { model.readMeta(link) }
+            line("We can’t reach the room. Check your connection and try again.")
+            BoardPill("try again", kind: .soft, height: 48) { model.readMeta(link) }
         case .open(let rules)?:
-            if let rules { BodyText(rulesSentence(rules)) }
-            BodyText(unmet ?? "Once is usually enough, the host knows you’ve arrived.")
+            if let rules, !rulesSentence(rules).isEmpty { line(rulesSentence(rules)) }
+            line(unmet ?? "Once is usually enough. The host knows you’ve arrived.")
         }
     }
+}
 
-    /// The preview (the boards' dark card on the light page).
-    private var preview: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 32, style: .continuous).fill(Cl.avocadoShade)
-            if camera {
-                CameraPreview(session: model.camera.session)
-                    .scaleEffect(x: model.setup.front ? -1 : 1, y: 1)
-                    .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-            } else {
-                Initial(id: "you", name: name.isEmpty ? "?" : name, size: 112, tone: model.seatTone).padding(.bottom, 40)
-            }
-            VStack {
-                HStack(alignment: .top) {
-                    Text("Only you can see this")
-                        .font(.cl(.caption, .bold)).foregroundStyle(Cl.whippedCream)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Capsule().fill(Cl.avocadoSkin))
-                    Spacer()
-                    if mic { MicBars(level: meter.level) }
-                }
-                Spacer()
-                HStack(spacing: 8) {
-                    if micOk || tour {
-                        CallButton(symbol: model.setup.mic ? "mic.fill" : "mic.slash.fill", label: "Mic", on: model.setup.mic) {
-                            model.change { $0.mic.toggle() }
-                        }
-                    }
-                    if cameraOk || tour {
-                        CallButton(symbol: model.setup.camera ? "video.fill" : "video.slash.fill", label: "Camera", on: model.setup.camera) {
-                            model.change { $0.camera.toggle() }
-                        }
-                    }
-                    if camera && Camera.canFlip {
-                        CallButton(symbol: "arrow.triangle.2.circlepath.camera", label: model.setup.front ? "Use the back camera" : "Use the front camera", on: true) {
-                            model.flip()
-                        }
-                    }
-                }
-            }
-            .padding(14)
+/// The mic as the boards draw it: on, a saffron cookie; resting, a whipped-cream circle.
+struct MicButton: View {
+    let on: Bool
+    var size: CGFloat = 62
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            Glyph(on ? "mic.fill" : "mic.slash.fill", size: size * 0.44, ink: on ? Cl.nightChocolate : Cl.chocolate, accent: on ? Cl.wine : Cl.burntTangerine)
+                .frame(width: size, height: size)
+                .background(Group {
+                    if on { Wavy.cookie.fill(Cl.saffron) } else { Circle().fill(Cl.whippedCream) }
+                })
         }
-        .frame(height: 268)
-        .environment(\.colorScheme, .dark)
-        .tourMark("preview")
+        .buttonStyle(SquishStyle())
+        .opacity(enabled ? 1 : 0.4)
+        .accessibilityLabel("Mic")
+        .accessibilityValue(on ? "On" : "Off")
     }
+}
 
-    private var soundSettings: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: Binding(get: { model.setup.quiet }, set: { on in model.change { $0.quiet = on } })) {
-                Text("Reduce background noise").font(.cl(.body))
-            }
-            .tint(Cl.tangerine)
-            BodyText("Sound plays through \(CallAudio.route). Change it in Control Center; a headset with a mic of its own is heard through it.")
+/// A round whipped-cream button with a chocolate symbol, under the camera before the call.
+struct CreamButton: View {
+    let symbol: String
+    let label: String
+    var on: Bool?
+    var size: CGFloat = 60
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Glyph(symbol, size: size * 0.45, ink: Cl.chocolate, accent: Cl.burntTangerine)
+                .frame(width: size, height: size)
+                .background(Circle().fill(Cl.whippedCream))
         }
+        .buttonStyle(SquishStyle())
+        .accessibilityLabel(label)
+        .accessibilityValue(on.map { $0 ? "On" : "Off" } ?? "")
     }
 }
 

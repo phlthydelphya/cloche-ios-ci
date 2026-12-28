@@ -25,22 +25,24 @@ struct Setup: Equatable {
     var quiet = true
 }
 
-/// How Home and Settings look; the room is always dark.
+/// How Cloche looks: the phone boards' cream in the light, and cocoa or aubergine in the dark.
+/// The room's stage stays dark in every look.
 enum Look: String, CaseIterable, Identifiable {
-    case system, light, dark
+    case system, light, dark, aubergine
     var id: String { rawValue }
     var label: String {
         switch self {
         case .system: return "Match iPhone"
-        case .light: return "Light"
-        case .dark: return "Dark"
+        case .light: return "Cream"
+        case .dark: return "Cocoa"
+        case .aubergine: return "Aubergine"
         }
     }
     var scheme: ColorScheme? {
         switch self {
         case .system: return nil
         case .light: return .light
-        case .dark: return .dark
+        case .dark, .aubergine: return .dark
         }
     }
 }
@@ -210,7 +212,12 @@ final class CallModel: ObservableObject {
     @Published private(set) var hearing = false
     @Published private(set) var micLevel: Double = 0
 
-    @Published var look: Look { didSet { defaults.set(look.rawValue, forKey: Keys.look) } }
+    @Published var look: Look {
+        didSet {
+            defaults.set(look.rawValue, forKey: Keys.look)
+            Board.aubergine = look == .aubergine
+        }
+    }
     @Published var seatTone: SeatTone? { didSet { defaults.set(seatTone?.rawValue, forKey: Keys.tone) } }
     @Published var rememberName: Bool {
         didSet {
@@ -676,19 +683,36 @@ final class CallModel: ObservableObject {
 
     #if DEBUG
     /// A room as Sunday supper has it, for CI's screenshots: no engine, no network.
-    func demoRoom() {
+    /// A room to photograph in CI: `duo` is you and Ada, `table` four of you; `knock` puts Mo at
+    /// the door, `chat` a few lines in the chat.
+    func demoRoom(_ kind: String = "table") {
         hosting = true
-        roomName = "Sunday supper"
-        roomSince = Date().addingTimeInterval(-9600)
+        roomName = ""
+        roomSince = Date().addingTimeInterval(-1240)
         setup.camera = false
-        people = [
-            Person(id: "you", name: "You", you: true, host: true, hand: false, camera: false, mic: true, tone: seatTone),
-            Person(id: "ama", name: "Ama", you: false, host: false, hand: false, camera: false, mic: true),
-            Person(id: "theo", name: "Theo", you: false, host: false, hand: false, camera: false, mic: false),
-            Person(id: "mina", name: "Mina", you: false, host: false, hand: true, camera: false, mic: true),
-        ]
-        speakers = ("ama", ["ama"])
-        knocks = [Waiting(id: "priya", name: "Priya", returning: false, peek: .seen(camera: false, mic: true, rulesMet: true, previewOff: false, image: nil))]
+        let you = Person(id: "you", name: "Alex", you: true, host: true, hand: false, camera: false, mic: true, tone: seatTone)
+        if kind.contains("table") {
+            roomName = "Sunday supper"
+            people = [
+                you,
+                Person(id: "ada", name: "Ada", you: false, host: false, hand: false, camera: false, mic: true),
+                Person(id: "grace", name: "Grace", you: false, host: false, hand: true, camera: false, mic: true),
+                Person(id: "sam", name: "Sam", you: false, host: false, hand: false, camera: false, mic: false),
+            ]
+        } else {
+            people = [you, Person(id: "ada", name: "Ada", you: false, host: false, hand: false, camera: false, mic: true)]
+        }
+        speakers = ("ada", ["ada"])
+        knocks = kind.contains("knock")
+            ? [Waiting(id: "mo", name: "Mo", returning: false, peek: .seen(camera: false, mic: true, rulesMet: true, previewOff: false, image: nil))]
+            : []
+        if kind.contains("chat") {
+            chat = [
+                ChatLine(key: "1", thread: roomThread, mine: false, name: "Ada", claimedName: nil, fromHost: false, body: "is the soup ready?", ts: nil),
+                ChatLine(key: "2", thread: roomThread, mine: true, name: "Alex", claimedName: nil, fromHost: true, body: "ten minutes. stop hovering.", ts: nil),
+                ChatLine(key: "3", thread: roomThread, mine: false, name: "Ada", claimedName: nil, fromHost: false, body: "i’m not hovering.", ts: nil),
+            ]
+        }
         invite = .live("https://getcloche.app/r/demo#demo")
         roomCode = "41902 77315 06284 59937"
         hearing = true

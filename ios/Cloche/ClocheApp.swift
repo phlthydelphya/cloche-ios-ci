@@ -76,6 +76,7 @@ struct RootView: View {
                 screen
             }
         }
+        .id(model.look)
         .preferredColorScheme(model.look.scheme)
         .animation(.easeInOut(duration: 0.25), value: model.screen)
         .onAppear { Launch.screen.map { DemoState.apply($0, to: model) } }
@@ -151,9 +152,10 @@ enum DemoState {
         case "ready": model.toHostRoom(model.hostServer)
         case "knock": model.screen = .greenRoom(link: "https://getcloche.app/r/demo#demo", host: false)
         case "ended": model.screen = .ended(.left, link: model.hostServer, host: true)
-        case "room", "room-sheet":
+        case "room", "room-sheet", "room-duo", "room-knock", "room-more", "room-chat":
             #if DEBUG
-            model.demoRoom()
+            let kinds = ["room": "table", "room-sheet": "table knock", "room-duo": "duo", "room-knock": "duo knock", "room-more": "duo", "room-chat": "duo chat"]
+            model.demoRoom(kinds[s.name] ?? "table")
             #endif
         default: break
         }

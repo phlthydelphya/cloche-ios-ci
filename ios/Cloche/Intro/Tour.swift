@@ -29,7 +29,7 @@ enum Stop: Int, CaseIterable {
         case .ready: return "Only you can see this. Check your camera and mic, or rest either one. You can go in with both resting."
         case .door: return "Knocks wait here. Let them in, ask them to wait, or say not today. You can leave a note on the door, too."
         case .tools: return nil
-        case .dock: return "Rest your mic, raise a hand, open the chat. Step out is always at the end, and that’s the whole place."
+        case .dock: return "Rest your mic or camera, open the chat or More. Step out is always at the end, and that’s the whole place."
         }
     }
 
@@ -46,10 +46,10 @@ enum Stop: Int, CaseIterable {
 
 /// The four tools, as the Tools stop names them.
 private let toolLines: [(String, String, String)] = [
-    ("lock.shield", "Encrypted.", "Your room code, and the covers."),
-    ("square.grid.2x2", "Layout.", "How people sit on your screen."),
-    ("square.and.arrow.up", "Share this room.", "The invite, whenever you need it."),
-    ("person.crop.circle", "Preferences.", "Sound, picture and your colour."),
+    ("lock.shield", "Encrypted.", "Tap it for your room code."),
+    ("ellipsis", "More.", "Hands, reactions, sound, the invite and the door."),
+    ("person.2", "Who’s here.", "Everyone in the room, and who’s knocking."),
+    ("bubble.left", "Side talk.", "A chat only the room can read."),
 ]
 
 /**
@@ -229,8 +229,8 @@ private struct TourCard: View {
     }
 }
 
-/// The tour's room: Sunday supper, four seats, the top bar and the dock, and for the door and the
-/// tools the room sheet as it opens.
+/// The tour's room: Sunday supper at a full table, with the top bar and the dock; for the door, a
+/// knock rising; for the tools, More open over it.
 private struct TourRoom: View {
     let stop: Stop
     let you: String
@@ -239,112 +239,126 @@ private struct TourRoom: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading) {
-                        Text("Sunday supper").font(.cl(.title3, .bold)).foregroundStyle(Cl.whippedCream)
-                        Text("4 here · 2:40:00").font(.cl(.subheadline)).foregroundStyle(Cl.pistachio)
+                ZStack {
+                    VStack(spacing: 0) {
+                        Text("sunday supper").font(.board(21)).foregroundStyle(Cl.whippedCream)
+                        HStack(spacing: 5) {
+                            Glyph("lock.fill", size: 13, ink: Cl.oat, accent: Cl.tangerine)
+                            Text("encrypted · 2:40:00").font(.board(13, .bold)).foregroundStyle(Cl.oat)
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .tourMark("encrypted")
                     }
-                    Spacer()
-                    EncryptedPill(action: {}).tourMark("encrypted")
+                    HStack {
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Glyph("person.2.fill", size: 22, ink: Cl.whippedCream, accent: Cl.tangerine)
+                            Text("4").font(.board(16)).foregroundStyle(Cl.whippedCream)
+                        }
+                        .padding(.horizontal, 15).frame(minHeight: 48)
+                        .background(Capsule().fill(Cl.tableRaised))
+                    }
                 }
-                .padding(.horizontal, 8)
-                .frame(minHeight: 56)
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        seat("you", you, tone)
-                        seat("ama", "Ama", nil)
-                    }
-                    HStack(spacing: 8) {
-                        seat("theo", "Theo", nil)
-                        seat("mina", "Mina", nil)
-                    }
-                }
+                .frame(minHeight: 50)
+                seat("ama", "ama · talking", talking: true)
+                seat("theo", "theo · camera off", talking: false)
+                seat("mina", "mina", talking: false, hand: true)
                 HStack {
-                    CallButton(symbol: "mic.fill", label: "Mic on", on: true) {}
-                    Spacer()
-                    CallButton(symbol: "video.fill", label: "Camera on", on: true) {}
-                    Spacer()
-                    CallButton(symbol: "bubble.left.and.bubble.right.fill", label: "Chat", on: nil, badge: 1) {}
-                    Spacer()
-                    CallButton(symbol: "person.2.fill", label: "Who's here", on: nil, badge: stop == .door ? 1 : 0) {}
-                    Spacer()
-                    CallButton(symbol: "hand.raised.fill", label: "Raise a hand", on: nil) {}
-                    Spacer()
-                    StepOutButton {}
+                    MicButton(on: true, size: 62) {}
+                    Spacer(minLength: 4)
+                    DockButton(symbol: "video.fill", label: "Camera", fill: Cl.tableRaised, on: true) {}
+                    Spacer(minLength: 4)
+                    DockButton(symbol: "bubble.left.fill", label: "Chat", fill: Cl.tableRaised, badge: 1) {}
+                    Spacer(minLength: 4)
+                    DockButton(symbol: "ellipsis", label: "More", fill: Cl.tableRaised, badge: stop == .door ? 1 : 0) {}
+                    Spacer(minLength: 4)
+                    Glyph("door.left.hand.open", size: 28, ink: Cl.nightChocolate, accent: Cl.whippedCream)
+                        .frame(width: 80, height: 58).background(Capsule().fill(Cl.tangerine))
                 }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Cl.avocadoShade))
+                .padding(.horizontal, 11)
+                .frame(height: 80)
+                .background(Capsule().fill(Cl.dock))
                 .tourMark("dock")
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14)
             .padding(.top, 4)
             .padding(.bottom, 12)
-            if stop == .door || stop == .tools { sheet }
+            .overlay(alignment: .bottomTrailing) {
+                Wavy.cookie.fill(tone?.colour ?? Cl.pistachio).frame(width: 92, height: 92)
+                    .overlay(Text(initials(you)).font(.board(28)).foregroundStyle(Cl.wine))
+                    .padding(.trailing, 22).padding(.bottom, 108)
+            }
+            if stop == .door { knock }
+            if stop == .tools { more }
         }
-        .background(Cl.avocadoSkin.ignoresSafeArea())
+        .background(Cl.table.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
     }
 
-    private func seat(_ id: String, _ name: String, _ tone: SeatTone?) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Cl.espresso)
-            Initial(id: id, name: name, size: 72, tone: tone)
-            Text(name).font(.cl(.caption, .bold)).foregroundStyle(Cl.whippedCream).lineLimit(1)
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Cl.avocadoSkin))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(10)
-            if id == "mina" {
-                Image(systemName: "hand.raised.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(Cl.chocolate)
-                    .frame(width: 32, height: 32).background(RoundedRectangle(cornerRadius: 12).fill(Cl.limoncello))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(10)
+    private func seat(_ id: String, _ chip: String, talking: Bool, hand: Bool = false) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(talking ? Cl.slate : Cl.tableRaised)
+            Initial(id: id, name: String(chip.prefix(1)).uppercased(), size: 84).frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 6) {
+                NameChip(text: chip)
+                if hand {
+                    Glyph("hand.raised.fill", size: 16, ink: Cl.chocolate, accent: Cl.wine)
+                        .frame(width: 30, height: 30).background(Circle().fill(Cl.limoncello))
+                }
             }
+            .padding(12)
         }
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(id == "ama" ? Cl.tangerine : .clear, lineWidth: 3))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).inset(by: -4).stroke(talking ? Cl.tangerine : .clear, lineWidth: 4))
+        .frame(maxHeight: 170)
     }
 
-    private var sheet: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Capsule().fill(Cl.whippedCream.opacity(0.3)).frame(width: 36, height: 5).frame(maxWidth: .infinity)
-            Picker("", selection: .constant(stop == .door ? 2 : 0)) {
-                Text("You").tag(0)
-                Text("Invite").tag(1)
-                Text("Who's here").tag(2)
-                Text("Chat").tag(3)
-                Text("Room").tag(4)
-            }
-            .pickerStyle(.segmented)
-            .tourMark("tabs")
-            if stop == .door {
-                VStack(alignment: .leading, spacing: 12) {
-                    CapsLabel("At the door", color: Cl.pistachio)
-                    HStack(spacing: 12) {
-                        Initial(id: "ama", name: "Ama", size: 48)
-                        VStack(alignment: .leading) {
-                            Text("Ama").font(.cl(.headline, .bold)).foregroundStyle(Cl.whippedCream)
-                            Text("Through the peephole: camera on").font(.cl(.subheadline)).foregroundStyle(Cl.pistachio)
-                        }
-                    }
-                    PrimaryPill("Let in") {}
-                    HStack(spacing: 8) {
-                        OutlinePill("Not now") {}
-                        OutlinePill("Not today", kind: .danger) {}
-                    }
-                }
-                .padding(16)
-                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Cl.avocadoShade))
-                .tourMark("door")
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    SheetRow(title: "Arrange the room", detail: "Choose how people sit on your screen.") { EmptyView() }
-                    SheetRow(title: "Your seat colour", detail: "Pistachio") { EmptyView() }
-                }
-                .padding(16)
-                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Cl.avocadoShade))
-            }
+    private var knock: some View {
+        VStack(spacing: 10) {
+            Grabber().padding(.top, 12)
+            Doorway(tone: Cl.doorKnob).frame(height: 150)
+            Horizon(color: Cl.tangerine).padding(.horizontal, -24)
+            (Text("priya’s at ") + Text("the door.").foregroundColor(Cl.tangerine))
+                .font(.board(32)).foregroundStyle(Cl.whippedCream).padding(.top, 8)
+            Text("They see nothing until you say so.").font(.board(15, .semibold)).foregroundStyle(Cl.oat)
+            BoardPill("let them in", symbol: "door.left.hand.open") {}
+            Text("we’re not home").font(.board(17)).foregroundStyle(Cl.whippedCream)
+                .frame(maxWidth: .infinity, minHeight: 52).background(Capsule().fill(Color(hex: 0x462C1E)))
         }
-        .padding(16)
-        .padding(.bottom, 24)
-        .background(UnevenRect(tl: 28, tr: 28, br: 0, bl: 0).fill(Cl.avocadoSkin).ignoresSafeArea(edges: .bottom))
-        .foregroundStyle(Cl.whippedCream)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 28)
+        .background(UnevenRect(tl: 40, tr: 40, br: 0, bl: 0).fill(Cl.dock).ignoresSafeArea(edges: .bottom))
+        .tourMark("door")
+    }
+
+    private var more: some View {
+        let tiles: [(String, String, Color, Color)] = [
+            ("raise a hand", "hand.raised.fill", Cl.saffron, Cl.nightChocolate),
+            ("react", "face.smiling.inverse", Cl.wine, Cl.whippedCream),
+            ("who’s here", "person.2.fill", Cl.pistachio, Cl.nightChocolate),
+            ("bring someone", "person.badge.plus", Cl.avocado, Cl.whippedCream),
+            ("sound", "speaker.wave.2.fill", Cl.cream, Cl.chocolate),
+            ("room code", "lock.shield.fill", Cl.blueberry, Cl.whippedCream),
+        ]
+        return VStack(spacing: 14) {
+            Grabber().padding(.top, 12)
+            (Text("more ") + Text("stuff.").foregroundColor(Cl.tangerine)).font(.board(36)).foregroundStyle(Cl.whippedCream)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                ForEach(tiles.indices, id: \.self) { i in
+                    let t = tiles[i]
+                    VStack(alignment: .leading) {
+                        Glyph(t.1, size: 30, ink: t.3, accent: Cl.tangerine)
+                        Spacer()
+                        Text(t.0).font(.board(14)).foregroundStyle(t.3).lineLimit(2)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(t.2))
+                }
+            }
+            .tourMark("tabs")
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 28)
+        .background(UnevenRect(tl: 40, tr: 40, br: 0, bl: 0).fill(Cl.dock).ignoresSafeArea(edges: .bottom))
     }
 }

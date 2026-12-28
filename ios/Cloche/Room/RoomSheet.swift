@@ -2,9 +2,22 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UIKit
 
+/// What each of the room's pages is called at its top, as the boards would say it.
+extension RoomTab {
+    var heading: (String, String) {
+        switch self {
+        case .you: return ("just ", "you.")
+        case .invite: return ("bring ", "someone.")
+        case .people: return ("who’s ", "here.")
+        case .chat: return ("side ", "talk.")
+        case .room: return ("house ", "rules.")
+        }
+    }
+}
+
 /**
- Everything that is not the stage, in one sheet over the room: one row of tabs, and one calm page
- at a time under it. The stage stays live under the sheet.
+ One of the room's pages in a sheet over the room: its heading, then the page. The stage stays
+ live under it.
  */
 struct RoomSheet: View {
     @ObservedObject var model: CallModel
@@ -12,18 +25,14 @@ struct RoomSheet: View {
     let hosting: Bool
     let coHost: Bool
     @Binding var arrangement: Arrangement
+    let onClose: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Page", selection: $tab) {
-                ForEach(roomTabs(hosting: hosting, coHost: coHost)) { t in
-                    Text(t.word).tag(t)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.top, 20)
-            .padding(.bottom, 8)
+            SheetTop(title: tab.heading.0, lit: tab.heading.1,
+                     line: tab == .chat ? "Only the people in this room can read these." : nil,
+                     onClose: onClose)
+                .padding(.bottom, 8)
             Group {
                 switch tab {
                 case .you: YouPage(model: model, arrangement: $arrangement)
@@ -38,8 +47,8 @@ struct RoomSheet: View {
             }
             .frame(maxHeight: .infinity, alignment: .top)
         }
-        .background(Cl.avocadoSkin.ignoresSafeArea())
-        .foregroundStyle(Cl.whippedCream)
+        .background(Cl.ground.ignoresSafeArea())
+        .foregroundStyle(Cl.ink)
         .tint(Cl.tangerine)
         .scrollContentBackground(.hidden)
         .onAppear { model.chatShown(tab == .chat) }
@@ -48,15 +57,154 @@ struct RoomSheet: View {
     }
 }
 
+/**
+ More, as the boards draw it: "more stuff." and a grid of coloured tiles, each with its quiet
+ drawing. What a tile shows depends on who you are in the room.
+ */
+struct MoreSheet: View {
+    @ObservedObject var model: CallModel
+    let hosting: Bool
+    let coHost: Bool
+    let go: (Panel?) -> Void
+    @State private var reacting = false
+
+    private struct Tile: Identifiable {
+        let label: String
+        let symbol: String
+        let bg: Color
+        let fg: Color
+        let accent: Color
+        let tone: Color
+        let art: TileArt
+        let lit: Bool
+        let action: () -> Void
+        var id: String { label }
+    }
+
+    private var me: Person? { model.people.first { $0.you } }
+
+    private var tiles: [Tile] {
+        let n = Cl.nightChocolate, w = Cl.whippedCream, c = Cl.chocolate
+        let hand = me?.hand == true
+        var t: [Tile] = [
+            Tile(label: hand ? "lower your hand" : "raise a hand", symbol: "hand.raised.fill", bg: Cl.saffron, fg: n, accent: Cl.wine, tone: Color(hex: 0xE3B863), art: .quarter, lit: hand) {
+                model.raiseHand(!hand)
+                go(nil)
+            },
+            Tile(label: "react", symbol: "face.smiling.inverse", bg: Cl.wine, fg: w, accent: Cl.tangerine, tone: Color(hex: 0x94495A), art: .fan, lit: false) {
+                reacting = true
+            },
+            Tile(label: "who’s here", symbol: "person.2.fill", bg: Cl.inkSoft, fg: n, accent: Cl.wine, tone: Color(hex: 0xC8DAB1), art: .half, lit: false) {
+                go(.page(.people))
+            },
+        ]
+        if hosting {
+            t.append(Tile(label: "bring someone", symbol: "person.badge.plus", bg: Cl.avocado, fg: w, accent: Cl.limoncello, tone: Color(hex: 0x5A6B33), art: .stripes, lit: false) {
+                go(.page(.invite))
+            })
+        }
+        t.append(Tile(label: "sound", symbol: "speaker.wave.2.fill", bg: Cl.cream, fg: c, accent: Cl.burntTangerine, tone: Color(hex: 0xE1D2BC), art: .quarter, lit: model.away) {
+            go(.page(.you))
+        })
+        t.append(Tile(label: "room code", symbol: "lock.shield.fill", bg: Cl.blueberry, fg: w, accent: Cl.tangerine, tone: Color(hex: 0x5B6A82), art: .hill, lit: false) {
+            go(.privacy)
+        })
+        if hosting {
+            let locked = model.room.locked
+            t.append(Tile(label: locked ? "unlock the door" : "lock the door", symbol: locked ? "lock.open.fill" : "lock.fill", bg: Color(hex: 0xD9A0A6), fg: n, accent: Cl.wine, tone: Color(hex: 0xE3B7BB), art: .hill, lit: locked) {
+                model.direct { $0.lock(!locked) }
+                go(nil)
+            })
+        }
+        if hosting || coHost {
+            t.append(Tile(label: "house rules", symbol: "list.bullet.rectangle.fill", bg: Cl.terracotta, fg: n, accent: w, tone: Color(hex: 0xEC9459), art: .disc, lit: false) {
+                go(.page(.room))
+            })
+        }
+        t.append(Tile(label: "cover my screen", symbol: "eye.slash.fill", bg: Cl.cream, fg: c, accent: Cl.burntTangerine, tone: Color(hex: 0xDFCFB8), art: .stripes, lit: false) {
+            model.cover()
+            go(nil)
+        })
+        if !hosting {
+            t.append(Tile(label: "just you", symbol: "person.crop.circle.fill", bg: Cl.mintTea, fg: n, accent: Cl.wine, tone: Color(hex: 0xB3D6D0), art: .half, lit: false) {
+                go(.page(.you))
+            })
+        }
+        return t
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetTop(title: reacting ? "say it " : "more ", lit: reacting ? "quietly." : "stuff.")
+                .padding(.bottom, 16)
+            if reacting {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                    ForEach(RoomEvent.reactions, id: \.self) { emoji in
+                        Button {
+                            model.react(emoji)
+                            go(nil)
+                        } label: {
+                            Text(emoji).font(.system(size: 44)).frame(maxWidth: .infinity, minHeight: 104)
+                                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Cl.surface))
+                        }
+                        .buttonStyle(SquishStyle())
+                        .accessibilityLabel("React \(emoji)")
+                    }
+                }
+                .padding(.horizontal, 16)
+                BoardPill("back", symbol: "chevron.backward", kind: .soft, height: 48) { reacting = false }
+                    .padding(.horizontal, 24).padding(.top, 16)
+            } else {
+                ScrollView(showsIndicators: false) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                        ForEach(tiles) { tile in tileView(tile) }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .background(Cl.ground.ignoresSafeArea())
+        .foregroundStyle(Cl.ink)
+    }
+
+    private func tileView(_ t: Tile) -> some View {
+        Button(action: t.action) {
+            ZStack(alignment: .bottomLeading) {
+                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(t.bg)
+                Canvas { ctx, size in
+                    let art = t.art.path(in: CGRect(origin: .zero, size: size))
+                    if let f = art.fill { ctx.fill(f, with: .color(t.tone)) }
+                    if let st = art.stroke { ctx.stroke(st, with: .color(t.tone), lineWidth: 3.5) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                VStack(alignment: .leading) {
+                    Glyph(t.symbol, size: 34, ink: t.fg, accent: t.accent)
+                    Spacer()
+                    Text(t.label).font(.board(15)).foregroundStyle(t.fg).multilineTextAlignment(.leading)
+                        .lineLimit(2).minimumScaleFactor(0.8)
+                }
+                .padding(13)
+            }
+            .frame(height: 128)
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(t.lit ? Cl.limoncello : .clear, lineWidth: 4))
+        }
+        .buttonStyle(SquishStyle())
+        .accessibilityLabel(t.label)
+        .accessibilityAddTraits(t.lit ? .isSelected : [])
+    }
+}
+
 /// A list's look in the room: grouped rows on avocado shade.
 private extension View {
     func roomList() -> some View {
         listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Cl.avocadoSkin)
+            .background(Cl.ground)
     }
 
-    func roomRow() -> some View { listRowBackground(Cl.avocadoShade) }
+    func roomRow() -> some View { listRowBackground(Cl.surface) }
 }
 
 /// Your own page: speak up without talking, your sound, your screen, your seat.
@@ -78,7 +226,7 @@ private struct YouPage: View {
                             Button(emoji) { model.react(emoji) }
                                 .font(.system(size: 28))
                                 .frame(maxWidth: .infinity, minHeight: 52)
-                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Cl.avocadoRaised))
+                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Cl.surfaceRaised))
                                 .buttonStyle(PressStyle())
                                 .accessibilityLabel("React \(emoji)")
                         }
@@ -96,12 +244,9 @@ private struct YouPage: View {
                 }
                 .roomRow()
             } else {
-                Text("Your own controls show once you're in the room.").foregroundStyle(Cl.pistachio).roomRow()
+                Text("Your own controls show once you're in the room.").foregroundStyle(Cl.inkSoft).roomRow()
             }
             Section("Your screen") {
-                Picker("Arrange the room", selection: $arrangement) {
-                    ForEach(Arrangement.allCases) { Text($0.label).tag($0) }
-                }
                 if model.setup.camera, Camera.canFlip {
                     Button { model.flip() } label: { Label("Flip camera", systemImage: "arrow.triangle.2.circlepath.camera") }
                 }
@@ -119,7 +264,7 @@ private struct YouPage: View {
                         Label { Text(t.label) } icon: { Circle().fill(t.colour).frame(width: 14, height: 14) }.tag(SeatTone?.some(t))
                     }
                 }
-                Text("The room sees your new colour the next time you come in.").font(.cl(.footnote)).foregroundStyle(Cl.pistachio)
+                Text("The room sees your new colour the next time you come in.").font(.cl(.footnote)).foregroundStyle(Cl.inkSoft)
             }
             .roomRow()
         }
@@ -140,11 +285,11 @@ private struct InvitePage: View {
                 case .making:
                     HStack { ProgressView().tint(Cl.tangerine); Text("Making the invite…") }
                 case .revoked:
-                    Text("Every invite link was stopped. No one new can knock until you make a fresh one.").foregroundStyle(Cl.pistachio)
+                    Text("Every invite link was stopped. No one new can knock until you make a fresh one.").foregroundStyle(Cl.inkSoft)
                     Button("Make a fresh link") { model.changeInvites(renew: true) }
                 case .live(let link):
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("Anyone with this link can knock. You decide who comes in.").foregroundStyle(Cl.pistachio)
+                        Text("Anyone with this link can knock. You decide who comes in.").foregroundStyle(Cl.inkSoft)
                         if let qr = qrCode(link) {
                             Image(uiImage: qr).interpolation(.none).resizable().scaledToFit()
                                 .frame(maxWidth: 200).padding(12)
@@ -152,7 +297,7 @@ private struct InvitePage: View {
                                 .frame(maxWidth: .infinity)
                                 .accessibilityLabel("A code that opens the invite")
                         }
-                        Text(link).font(.cl(.footnote)).foregroundStyle(Cl.pistachio).lineLimit(2).textSelection(.enabled)
+                        Text(link).font(.cl(.footnote)).foregroundStyle(Cl.inkSoft).lineLimit(2).textSelection(.enabled)
                         if let url = URL(string: link) {
                             ShareLink(item: url, subject: Text("Come in to my Cloche room")) {
                                 Text("Send the invite").frame(maxWidth: .infinity)
@@ -173,7 +318,7 @@ private struct InvitePage: View {
                 Button("Make a fresh link") { model.changeInvites(renew: true) }
                 Button("Stop the link", role: .destructive) { stopping = true }
             } footer: {
-                Text("A fresh link stops every one before it, and everyone at the door is turned away.").foregroundStyle(Cl.pistachio)
+                Text("A fresh link stops every one before it, and everyone at the door is turned away.").foregroundStyle(Cl.inkSoft)
             }
             .roomRow()
         }
@@ -208,7 +353,7 @@ private struct PeoplePage: View {
             if hosting || coHost {
                 Section(model.knocks.count <= 1 ? "At the door" : "At the door · \(model.knocks.count)") {
                     if model.knocks.isEmpty {
-                        Text("No one is at the door.").foregroundStyle(Cl.pistachio)
+                        Text("No one is at the door.").foregroundStyle(Cl.inkSoft)
                     }
                     ForEach(model.knocks) { w in knock(w) }
                     if model.knocks.count > 1 {
@@ -224,7 +369,7 @@ private struct PeoplePage: View {
                     } header: {
                         Text("Note on the door")
                     } footer: {
-                        Text("People waiting read it while they knock.").foregroundStyle(Cl.pistachio)
+                        Text("People waiting read it while they knock.").foregroundStyle(Cl.inkSoft)
                     }
                     .roomRow()
                 }
@@ -250,7 +395,7 @@ private struct PeoplePage: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(w.name ?? guestWord).font(.cl(.headline, .bold))
-                    Text(peepholeLine(w)).font(.cl(.subheadline)).foregroundStyle(Cl.pistachio)
+                    Text(peepholeLine(w)).font(.cl(.subheadline)).foregroundStyle(Cl.inkSoft)
                 }
             }
             Button("Let in") { model.answer(w.id, .letIn) }.buttonStyle(PillStyle(kind: .primary)).disabled(w.busy)
@@ -286,7 +431,7 @@ private struct PeoplePage: View {
                     if p.hand { Image(systemName: "hand.raised.fill").foregroundStyle(Cl.limoncello).accessibilityLabel("Hand raised") }
                 }
                 let detail = details(p)
-                if !detail.isEmpty { Text(detail.joined(separator: " · ")).font(.cl(.subheadline)).foregroundStyle(Cl.pistachio) }
+                if !detail.isEmpty { Text(detail.joined(separator: " · ")).font(.cl(.subheadline)).foregroundStyle(Cl.inkSoft) }
                 if (hosting || coHost), breaksRules(model.room, p.id, camera: p.camera, mic: p.mic) {
                     Text("Not following room rules").font(.cl(.subheadline)).foregroundStyle(Cl.tangerine)
                 }
@@ -357,7 +502,7 @@ private struct ChatPage: View {
                         let lines = model.chat.filter { $0.thread == model.activeThread }
                         if lines.isEmpty {
                             Text(model.activeThread == roomThread ? "Say hello. Messages stay in the room, and go with it." : "Only you and \(names[model.activeThread] ?? guestWord) see these.")
-                                .font(.cl(.subheadline)).foregroundStyle(Cl.pistachio).padding(.top, 24).frame(maxWidth: .infinity)
+                                .font(.cl(.subheadline)).foregroundStyle(Cl.inkSoft).padding(.top, 24).frame(maxWidth: .infinity)
                         }
                         ForEach(lines) { line in bubble(line).id(line.key) }
                     }
@@ -367,24 +512,29 @@ private struct ChatPage: View {
                     if let last = model.chat.last(where: { $0.thread == model.activeThread }) { withAnimation { proxy.scrollTo(last.key, anchor: .bottom) } }
                 }
             }
-            HStack(spacing: 8) {
-                TextField(model.activeThread == roomThread ? "Message everyone" : "Message \(names[model.activeThread] ?? guestWord)", text: $draft, axis: .vertical)
+            HStack(spacing: 10) {
+                TextField("", text: $draft, prompt: Text(model.activeThread == roomThread ? "spill it" : "spill it to \(names[model.activeThread]?.lowercased() ?? "them")").foregroundColor(Cl.inkSoft), axis: .vertical)
+                    .font(.board(17, .bold))
                     .lineLimit(1...4)
                     .focused($typing)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Cl.avocadoShade))
+                    .padding(.horizontal, 18).padding(.vertical, 13)
+                    .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Cl.ground))
+                    .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Cl.inkSoft, lineWidth: 2))
                     .submitLabel(.send)
                     .onSubmit(send)
+                    .accessibilityLabel("Message")
                 Button(action: send) {
-                    Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)).foregroundStyle(Cl.nightChocolate)
-                        .frame(width: 44, height: 44).background(Circle().fill(Cl.tangerine))
+                    Glyph("paperplane.fill", size: 26, ink: Cl.nightChocolate, accent: Cl.whippedCream)
+                        .frame(width: 56, height: 56).background(Wavy.cookie.fill(Cl.tangerine))
                 }
+                .buttonStyle(SquishStyle())
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chatOff)
                 .accessibilityLabel("Send")
             }
-            .padding(12)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
             if chatOff {
-                Text("The host turned off chat for guests.").font(.cl(.footnote)).foregroundStyle(Cl.pistachio).padding(.bottom, 8)
+                Text("The host turned off chat for guests.").font(.cl(.footnote)).foregroundStyle(Cl.inkSoft).padding(.bottom, 8)
             }
         }
     }
@@ -407,9 +557,9 @@ private struct ChatPage: View {
                 Text(label).font(.cl(.subheadline, .bold))
                 if unread > 0 { CountBadge(count: unread) }
             }
-            .foregroundStyle(on ? Cl.nightChocolate : Cl.whippedCream)
+            .foregroundStyle(on ? Cl.nightChocolate : Cl.ink)
             .padding(.horizontal, 14).frame(minHeight: 36)
-            .background(Capsule().fill(on ? Cl.tangerine : Cl.avocadoShade))
+            .background(Capsule().fill(on ? Cl.tangerine : Cl.surface))
         }
         .buttonStyle(PressStyle())
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -419,13 +569,14 @@ private struct ChatPage: View {
         VStack(alignment: line.mine ? .trailing : .leading, spacing: 4) {
             if !line.mine {
                 Text((line.name ?? line.claimedName ?? guestWord) + (line.fromHost ? " · Host" : ""))
-                    .font(.cl(.caption, .bold)).foregroundStyle(Cl.pistachio)
+                    .font(.cl(.caption, .bold)).foregroundStyle(Cl.inkSoft)
             }
             Text(line.body)
-                .font(.cl(.body))
-                .foregroundStyle(line.mine ? Cl.nightChocolate : Cl.whippedCream)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(UnevenRect(tl: 20, tr: 20, br: line.mine ? 6 : 20, bl: line.mine ? 20 : 6).fill(line.mine ? Cl.tangerine : Cl.avocadoRaised))
+                .font(.board(18, .bold))
+                .foregroundStyle(line.mine ? Cl.keyInk : Cl.ink)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background(UnevenRect(tl: 24, tr: 24, br: line.mine ? 8 : 24, bl: line.mine ? 24 : 8).fill(line.mine ? Cl.keyFill : Cl.surface))
+                .frame(maxWidth: 300, alignment: line.mine ? .trailing : .leading)
                 .textSelection(.enabled)
             if let note = line.note { Text(note).font(.cl(.caption, .semibold)).foregroundStyle(Cl.tangerine) }
         }
@@ -475,7 +626,7 @@ private struct RoomPage: View {
             } header: {
                 Text("Cameras and mics")
             } footer: {
-                Text("Guests’ own apps apply these rules, at the door and in the room. You and your co-hosts aren’t bound by them.").foregroundStyle(Cl.pistachio)
+                Text("Guests’ own apps apply these rules, at the door and in the room. You and your co-hosts aren’t bound by them.").foregroundStyle(Cl.inkSoft)
             }
             .roomRow()
             Section("Pause the room") {
@@ -490,7 +641,7 @@ private struct RoomPage: View {
                 } header: {
                     Text("End the meeting")
                 } footer: {
-                    Text("Everyone leaves, and the invite link stops working.").foregroundStyle(Cl.pistachio)
+                    Text("Everyone leaves, and the invite link stops working.").foregroundStyle(Cl.inkSoft)
                 }
                 .roomRow()
             }
@@ -522,27 +673,26 @@ struct PrivacySheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Image(systemName: "lock.shield.fill").font(.system(size: 28)).foregroundStyle(Cl.pistachio)
+                    Glyph("lock.shield.fill", size: 30)
                     Spacer()
                     Button("Done") { model.codeChecked(); dismiss() }.font(.cl(.headline, .bold))
                 }
-                Text(model.codeAsk == .byHost ? "The host asks you to compare the room code" : "Encrypted, end to end")
-                    .font(.cl(.title, .bold))
+                BoardHeading(text: model.codeAsk == .byHost ? "compare the " : "nobody’s ", lit: model.codeAsk == .byHost ? "room code." : "listening.", size: 38, alignment: .leading)
                 BodyText("Everything is encrypted on this iPhone before it leaves. Cloche's server passes it on without being able to open it.")
                 VStack(alignment: .leading, spacing: 10) {
-                    CapsLabel("Room code", color: Cl.pistachio)
+                    CapsLabel("Room code", color: Cl.inkSoft)
                     if let code = model.roomCode {
-                        Text(code).font(.system(.title2, design: .monospaced).weight(.bold)).foregroundStyle(Cl.whippedCream)
+                        Text(code).font(.system(.title2, design: .monospaced).weight(.bold)).foregroundStyle(Cl.ink)
                             .textSelection(.enabled)
                             .accessibilityLabel("Room code \(code.map { String($0) }.joined(separator: " "))")
                     } else {
-                        Text("The code shows once the room's keys are ready.").foregroundStyle(Cl.pistachio)
+                        Text("The code shows once the room's keys are ready.").foregroundStyle(Cl.inkSoft)
                     }
                     BodyText("Read it aloud to each other. If yours match, it's only you and your people in here.")
                 }
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Cl.avocadoShade))
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Cl.surface))
                 if model.hosting {
                     OutlinePill("Ask everyone to compare") { model.askVerify() }
                 }
@@ -557,8 +707,7 @@ struct PrivacySheet: View {
             }
             .padding(24)
         }
-        .background(Cl.avocadoSkin.ignoresSafeArea())
-        .foregroundStyle(Cl.whippedCream)
-        .environment(\.colorScheme, .dark)
+        .background(Cl.ground.ignoresSafeArea())
+        .foregroundStyle(Cl.ink)
     }
 }

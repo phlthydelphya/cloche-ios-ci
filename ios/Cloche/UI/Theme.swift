@@ -37,16 +37,44 @@ enum Cl {
     static let fieldCream = Color(hex: 0xF6EEE2)
     static let hairlineDark = Color(hex: 0xFBF6EE, alpha: 0.14)
 
-    // Adaptive: whipped cream and chocolate in the light, avocado and cream in the dark.
-    static let ground = Color(light: 0xFBF6EE, dark: 0x212A16)
-    static let ink = Color(light: 0x3E2A22, dark: 0xFBF6EE)
-    static let inkSoft = Color(light: 0x745343, dark: 0xB5CC98)
-    static let surface = Color(light: 0xEFE4D3, dark: 0x33401F)
-    static let surfaceRaised = Color(light: 0xE8DBC7, dark: 0x33401F)
-    static let field = Color(light: 0xF6EEE2, dark: 0x2A3519)
-    static let hairline = Color(light: 0xE3D6C3, dark: 0x3E4A2C)
-    static let accent = Color(light: 0xB8471A, dark: 0xF28C38)
-    static let error = Color(light: 0x9C3B17, dark: 0xF28C38)
+    // Adaptive, from the phone boards (Cloche phone app mockups): cream in the light; in the
+    // dark, cocoa (the iPhone boards) or aubergine (the Android boards), as Settings says.
+    static let ground = Color(board: 0xFBF6EE, cocoa: 0x1F1917, aubergine: 0x32202B)
+    static let ink = Color(board: 0x3E2A22, cocoa: 0xFBF6EE, aubergine: 0xFBF6EE)
+    static let inkSoft = Color(board: 0x745343, cocoa: 0xBDB8B2, aubergine: 0xC7BEBB)
+    static let surface = Color(board: 0xEFE4D3, cocoa: 0x462C1E, aubergine: 0x4F2F3A)
+    static let surfaceRaised = Color(board: 0xE8D8B8, cocoa: 0x5D3822, aubergine: 0x663C46)
+    static let field = ground
+    static let hairline = Color(board: 0xE3D6C3, cocoa: 0x553420, aubergine: 0x59353F)
+    static let accent = Color(board: 0xB8471A, cocoa: 0xF28C38, aubergine: 0xD9A441)
+    static let error = Color(board: 0x9C3B17, cocoa: 0xF28C38, aubergine: 0xF28C38)
+    /// The knock button and your own chat bubbles: the page's ink as a fill.
+    static let keyFill = Color(board: 0x32202B, cocoa: 0xFBF6EE, aubergine: 0xFBF6EE)
+    static let keyInk = Color(board: 0xFBF6EE, cocoa: 0x3E2A22, aubergine: 0x3E2A22)
+    /// Home's sunrise: the dome, its inner dome, the rays and the knob.
+    static let dome = Color(board: 0xF3E2BF, cocoa: 0x462C1E, aubergine: 0x4F2F3A)
+    static let domeInner = Color(board: 0xECD094, cocoa: 0x704225, aubergine: 0x693D47)
+    static let rays = Color(board: 0xE8D8B8, cocoa: 0x5D3822, aubergine: 0x663C46)
+    static let knob = Color(board: 0xE07A38, cocoa: 0xB5CC98, aubergine: 0xD9A441)
+    /// The doorway when someone knocks: its two arches, its knob, and the one knocking.
+    static let doorOuter = Color(board: 0xEFD9D6, cocoa: 0x8A3F1C, aubergine: 0x7A2E3A)
+    static let doorInner = Color(board: 0xE5BDBE, cocoa: 0xE07A38, aubergine: 0xB5656E)
+    static let doorKnob = Color(board: 0x7A2E3A, cocoa: 0xB5CC98, aubergine: 0xD9A441)
+    /// A sheet's grabber.
+    static let grabber = biscuit
+
+    // The room's own, the same in every look: faces read best on these.
+    /// Behind a camera: slate.
+    static let slate = Color(hex: 0x32353E)
+    static let slateRaised = Color(hex: 0x454A57)
+    static let slateLine = Color(hex: 0x576070)
+    /// The dock, and the name chips over a full table.
+    static let dock = Color(hex: 0x1F1917)
+    /// A full table's ground and its buttons.
+    static let table = Color(hex: 0x32202B)
+    static let tableRaised = Color(hex: 0x4F2F3A)
+    static let oat = Color(hex: 0xD6CFC2)
+    static let honey = Color(hex: 0xECD094)
 
     /// Initial shapes' tones, one per person, picked by their id.
     static let seatTones: [Color] = [saffron, Color(hex: 0xA2B3CD), mintTea, fig, pistachio]
@@ -61,6 +89,14 @@ extension Color {
             blue: Double(hex & 0xFF) / 255,
             opacity: alpha
         )
+    }
+
+    /// A board colour: the cream one in the light, the cocoa or aubergine one in the dark.
+    init(board light: UInt32, cocoa: UInt32, aubergine: UInt32) {
+        func ui(_ hex: UInt32) -> UIColor {
+            UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        self.init(UIColor { $0.userInterfaceStyle == .dark ? ui(Board.aubergine ? aubergine : cocoa) : ui(light) })
     }
 
     init(light: UInt32, dark: UInt32) {
@@ -84,6 +120,11 @@ extension SeatTone {
         case .oat: return Color(hex: 0xD6CFC2)
         }
     }
+}
+
+/// Which dark board the app is drawn in. Set from Settings; views rebuild when it changes.
+enum Board {
+    static var aubergine = UserDefaults.standard.string(forKey: "look") == "aubergine"
 }
 
 /// Java's `String.hashCode`, so a person keeps the same tone and shape here as on Android.

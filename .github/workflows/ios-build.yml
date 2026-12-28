@@ -98,10 +98,10 @@ jobs:
           xcrun simctl privacy "$UDID" grant camera app.getcloche.cloche || true
           xcrun simctl privacy "$UDID" grant microphone app.getcloche.cloche || true
           xcrun simctl status_bar "$UDID" override --time 18:05 --batteryState charged --batteryLevel 100 || true
-          shoot() { # name, launch screen, seconds, appearance
+          shoot() { # name, launch screen, seconds, appearance, then any launch arguments
             xcrun simctl ui "$UDID" appearance "$4"
             xcrun simctl terminate "$UDID" app.getcloche.cloche >/dev/null 2>&1 || true
-            xcrun simctl launch "$UDID" app.getcloche.cloche -cloche-screen "$2" >/dev/null
+            xcrun simctl launch "$UDID" app.getcloche.cloche -cloche-screen "$2" "${@:5}" >/dev/null
             sleep "$3"
             xcrun simctl io "$UDID" screenshot "build/screens/$1.png" >/dev/null
           }
@@ -110,14 +110,21 @@ jobs:
           shoot 03-splash-dark splash 5 dark
           for n in 0 1 2 3 4 5; do shoot "1$n-evening-$n" "evening:$n" 3 light; done
           for n in 0 1 2 3 4; do shoot "2$n-tour-$n" "tour:$n" 3 light; done
-          shoot 30-home home 2 light
-          shoot 31-home-dark home 2 dark
-          shoot 32-getting-ready ready 2 light
-          shoot 33-knock knock 3 light
-          shoot 34-preferences settings 2 light
-          shoot 35-room room 2 dark
-          shoot 36-room-sheet room-sheet 3 dark
-          shoot 37-ended ended 2 light
+          shoot 30-home-cream home 2.5 light
+          shoot 31-home-cocoa home 2.5 dark
+          shoot 32-home-aubergine home 2.5 dark -look aubergine
+          shoot 33-getting-ready ready 2 dark
+          shoot 34-knock knock 3 dark
+          shoot 35-preferences settings 2 dark
+          shoot 40-two-of-you room-duo 2 dark
+          shoot 41-full-table room 2 dark
+          shoot 42-someone-knocks room-knock 2.5 dark
+          shoot 43-someone-knocks-cream room-knock 2.5 light
+          shoot 44-more room-more 2.5 dark
+          shoot 45-chat room-chat 2.5 dark
+          shoot 46-chat-cream room-chat 2.5 light
+          shoot 47-who-is-here room-sheet 2.5 dark
+          shoot 50-ended ended 2 dark
           xcrun simctl terminate "$UDID" app.getcloche.cloche || true
           ls -la build/screens
       # Small copies in the log too, for reviewers who can't download artifacts.

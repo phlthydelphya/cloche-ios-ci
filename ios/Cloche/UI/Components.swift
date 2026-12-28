@@ -217,7 +217,7 @@ struct Heading: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.cl(.largeTitle, .bold)).tracking(-0.5).foregroundStyle(Cl.ink).accessibilityAddTraits(.isHeader)
+        Text(text).font(.board(34)).tracking(-1.2).foregroundStyle(Cl.ink).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
     }
 }
 
