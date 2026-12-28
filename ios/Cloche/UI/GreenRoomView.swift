@@ -114,7 +114,7 @@ struct GreenRoomView: View {
         ZStack {
             Cl.slate
             if camera {
-                CameraPreview(session: model.camera.session)
+                CameraPreview(camera: model.camera)
                     .scaleEffect(x: model.setup.front ? -1 : 1, y: 1)
             } else {
                 Initial(id: "you", name: name.isEmpty ? "?" : name, size: 150, tone: model.seatTone)
@@ -170,7 +170,10 @@ struct GreenRoomView: View {
                 if host {
                     BoardField(label: "Name the room", text: Binding(get: { roomName }, set: { roomName = String($0.prefix(Engine.roomNameMax)) }), placeholder: "name the room (optional)")
                 }
-                soundMenu
+                HStack(spacing: 10) {
+                    soundMenu
+                    if cameraOk { effectsMenu }
+                }
                 if !host { metaLines }
                 if host {
                     BoardPill("walk in like you own it", symbol: "door.left.hand.open", enabled: named && !tour) {
@@ -216,6 +219,22 @@ struct GreenRoomView: View {
                 }
             }
         }
+    }
+
+    /// The camera effects, in a menu on the same soft pill. The preview shows them.
+    private var effectsMenu: some View {
+        Menu {
+            EffectToggles(model: model)
+        } label: {
+            HStack(spacing: 8) {
+                Glyph("sparkles", size: 22)
+                Text(model.effects.any ? "effects: \(model.effects.count) on" : "effects: off").font(.board(16, .bold)).lineLimit(1)
+            }
+            .foregroundStyle(Cl.ink)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Capsule().fill(Cl.surface))
+        }
+        .accessibilityLabel("Camera effects")
     }
 
     /// Sound: where it plays, and the noise filter, in a menu on the boards' soft pill.

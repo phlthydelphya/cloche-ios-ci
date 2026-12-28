@@ -85,6 +85,9 @@ char *cloche_door_levels(const ClocheDoor *door);
 
 /* Host: Screen Capture Deterrence and file sharing for the room. */
 bool cloche_door_capture_deterrence(const ClocheDoor *door, bool on);
+void cloche_door_set_captions(const ClocheDoor *door, bool on);
+void cloche_door_set_own_captions(const ClocheDoor *door, bool on);
+size_t cloche_door_take_audio(const ClocheDoor *door, const char *member, int16_t *out, size_t cap, uint32_t *rate);
 bool cloche_door_file_share(const ClocheDoor *door, bool on);
 /* `files`: "name US size" rows joined by RS; `to` empty for the room. Ids joined by commas, or null. */
 char *cloche_door_file_offer(const ClocheDoor *door, const char *to, const char *files);

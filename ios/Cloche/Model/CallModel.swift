@@ -236,6 +236,15 @@ final class CallModel: ObservableObject {
     }
 
     let camera = Camera()
+    /// Live captions, made on this iPhone.
+    let captions = Captions()
+    /// The camera effects, kept for the next time.
+    @Published var effects: CameraEffects {
+        didSet {
+            camera.effects.current = effects
+            defaults.set(try? JSONEncoder().encode(effects), forKey: Keys.effects)
+        }
+    }
     /// The files of the visit: their cards and how file sharing stands.
     let files = FileShare(door: { nil })
     /// The room floating in picture-in-picture.
@@ -272,6 +281,7 @@ final class CallModel: ObservableObject {
         static let joinCamera = "join_camera", joinMic = "join_mic", quiet = "quiet"
         static let rememberName = "remember_name", name = "name"
         static let secure = "secure", captureDeterrence = "capture_deterrence"
+        static let effects = "camera_effects"
     }
 
     init(defaults: UserDefaults = .standard, selfCheck: Bool = Engine.selfCheck()) {
@@ -289,7 +299,14 @@ final class CallModel: ObservableObject {
             quiet: defaults.object(forKey: Keys.quiet) as? Bool ?? true
         )
         secure = defaults.object(forKey: Keys.secure) as? Bool ?? true
+        effects = defaults.data(forKey: Keys.effects).flatMap { try? JSONDecoder().decode(CameraEffects.self, from: $0) } ?? CameraEffects()
         setup = joinDefaults
+        camera.effects.current = effects
+        captions.door = { [weak self] in self?.door }
+        captions.members = { [weak self] in
+            guard let self else { return [] }
+            return self.people.filter { !$0.you }.map { ($0.id, shownName($0)) }
+        }
         files.door = { [weak self] in self?.door }
         floating.door = { [weak self] in self?.door }
         floating.pick = { [weak self] in self?.floatingMember() }
@@ -540,6 +557,7 @@ final class CallModel: ObservableObject {
         myShare = nil
         screenIn.close()
         screenIn.door = nil
+        captions.stop()
         sharingScreen = false
         files.forget()
     }
@@ -882,6 +900,9 @@ final class CallModel: ObservableObject {
         hearing = true
         if kind.contains("gallery") { layout.view = .gallery }
         if kind.contains("speaker") { layout.view = .speaker }
+        if kind.contains("captions") {
+            captions.demo([("Ada", "Did everyone get the reading for Thursday?"), ("You", "Yes, I'm halfway through it.")])
+        }
         if kind.contains("files") {
             files.on(.room(block: nil, on: true, canSet: true))
             files.on(.offer(id: "f1", from: "ada", fromName: "Ada", direct: false, name: "soup recipe.pdf", size: 2_400_000, drop: nil))

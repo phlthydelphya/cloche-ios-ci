@@ -348,6 +348,31 @@ final class Door: @unchecked Sendable {
         }
     }
 
+    // MARK: Captions
+
+    /// Live captions on or off: while on, each heard member's voice waits for `takeAudio`.
+    func setCaptions(_ on: Bool) { live(()) { cloche_door_set_captions($0, on) } }
+
+    /// This member's own voice for captions too (while the mic is on).
+    func setOwnCaptions(_ on: Bool) { live(()) { cloche_door_set_own_captions($0, on) } }
+
+    /// Moves `member`'s waiting voice (nil: this member's own) into `out`: (samples, rate).
+    func takeAudio(_ member: String?, into out: inout [Int16]) -> (count: Int, rate: Int) {
+        let cap = out.count
+        return out.withUnsafeMutableBufferPointer { b in
+            live((0, 0)) { h in
+                var rate: UInt32 = 0
+                let n: Int
+                if let member {
+                    n = cloche_door_take_audio(h, member, b.baseAddress, cap, &rate)
+                } else {
+                    n = cloche_door_take_audio(h, nil, b.baseAddress, cap, &rate)
+                }
+                return (n, Int(rate))
+            }
+        }
+    }
+
     // MARK: Video
 
     /// One camera image (NV12) to send. The planes stay locked until this returns.

@@ -145,6 +145,7 @@ struct RoomView: View {
                 if chrome { topBar.transition(.move(edge: .top).combined(with: .opacity)) }
                 notes
                 Spacer(minLength: 0)
+                CaptionsStrip(captions: model.captions)
                 reactions
                 if model.hosting, others.isEmpty, chrome { emptyInvite }
                 if chrome { dock.transition(.move(edge: .bottom).combined(with: .opacity)) }
@@ -464,7 +465,7 @@ struct BigSeat: View {
         ZStack {
             Cl.slate
             if person.you, model.setup.camera, model.camera.running {
-                CameraPreview(session: model.camera.session)
+                CameraPreview(camera: model.camera)
                     .scaleEffect(x: model.setup.front ? -1 : 1, y: 1)
             } else if !person.you, tile, person.camera != false, let door = model.door {
                 RemoteVideo(member: person.id, door: door)
@@ -489,7 +490,7 @@ struct SelfCookie: View {
         ZStack {
             Wavy.cookie.fill(model.seatTone?.colour ?? Cl.honey)
             if model.setup.camera, model.camera.running {
-                CameraPreview(session: model.camera.session)
+                CameraPreview(camera: model.camera)
                     .scaleEffect(x: model.setup.front ? -1 : 1, y: 1)
                     .clipShape(Wavy.cookie)
             } else {
@@ -531,7 +532,7 @@ struct TableTile: View {
                 Text("Hidden on your screen").font(.board(13, .bold)).foregroundStyle(Cl.oat)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if seat.you, model.setup.camera, model.camera.running {
-                CameraPreview(session: model.camera.session)
+                CameraPreview(camera: model.camera)
                     .scaleEffect(x: model.setup.front ? -1 : 1, y: 1)
             } else if !seat.you, tile, person?.camera != false, let door = model.door {
                 RemoteVideo(member: seat.id, door: door)
@@ -646,5 +647,36 @@ struct RemoteVideo: View {
         }
         .onAppear { picture.start(door) }
         .onDisappear { picture.stop() }
+    }
+}
+
+/// The last few captions over the stage, while captions are on, or why they couldn't start.
+struct CaptionsStrip: View {
+    @ObservedObject var captions: Captions
+
+    var body: some View {
+        if let problem = captions.problem {
+            Text(problem).font(.board(14, .semibold)).multilineTextAlignment(.leading)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Cl.dock.opacity(0.88)))
+        } else if captions.on {
+            VStack(alignment: .leading, spacing: 4) {
+                if captions.lines.isEmpty {
+                    Text("Captions are on. Words show here as people talk.").font(.board(14, .semibold)).foregroundStyle(Cl.oat)
+                }
+                ForEach(captions.lines.suffix(3)) { line in
+                    (Text(line.who).foregroundColor(Cl.honey) + Text("  ") + Text(line.text))
+                        .font(.board(15, .semibold))
+                        .lineLimit(2)
+                        .opacity(line.done ? 0.85 : 1)
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Cl.dock.opacity(0.88)))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Captions")
+        }
     }
 }

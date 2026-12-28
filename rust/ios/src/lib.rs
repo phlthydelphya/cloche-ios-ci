@@ -535,6 +535,72 @@ pub unsafe extern "C" fn cloche_door_capture_deterrence(handle: *const Door, on:
     })
 }
 
+/// Live captions on or off (`Door::set_captions`): while on, each heard
+/// member's voice waits for `cloche_door_take_audio`; off wipes it.
+///
+/// # Safety
+/// `handle` is null or a live door.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_set_captions(handle: *const Door, on: bool) {
+    guard((), || {
+        if let Some(d) = door(handle) {
+            d.set_captions(on);
+        }
+    })
+}
+
+/// This member's own voice for captions too, or not (`Door::set_own_captions`).
+///
+/// # Safety
+/// `handle` is null or a live door.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_set_own_captions(handle: *const Door, on: bool) {
+    guard((), || {
+        if let Some(d) = door(handle) {
+            d.set_own_captions(on);
+        }
+    })
+}
+
+/// Moves `member`'s waiting voice (mono, 16-bit) into `out`, at most `cap`
+/// samples, and wipes it in the engine; `rate` gets its sample rate. A null
+/// `member` is this member's own voice. Returns the samples moved (0 when
+/// none, or captions are off).
+///
+/// # Safety
+/// `handle` is null or a live door; `member` is null or a C string; `out`
+/// holds `cap` samples; `rate` is null or writable.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_take_audio(
+    handle: *const Door,
+    member: *const c_char,
+    out: *mut i16,
+    cap: usize,
+    rate: *mut u32,
+) -> usize {
+    guard(0, || {
+        let Some(d) = door(handle) else {
+            return 0;
+        };
+        if out.is_null() || cap == 0 {
+            return 0;
+        }
+        let buf = unsafe { std::slice::from_raw_parts_mut(out, cap) };
+        let (n, r) = if member.is_null() {
+            d.take_own_audio(buf)
+        } else {
+            match text(member) {
+                Some(m) => d.take_audio(m, buf),
+                None => (0, 0),
+            }
+        };
+        if !rate.is_null() {
+            unsafe { *rate = r };
+        }
+        n
+    })
+}
+
 /// Host: file sharing on or off (`Door::set_file_share`). False when not in
 /// the room.
 ///

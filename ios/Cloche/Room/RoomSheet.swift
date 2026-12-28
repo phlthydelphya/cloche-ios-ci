@@ -114,6 +114,13 @@ struct MoreSheet: View {
                 go(nil)
             })
         }
+        t.append(Tile(label: model.captions.on ? "captions off" : "captions", symbol: "captions.bubble.fill", bg: Cl.mintTea, fg: n, accent: Cl.wine, tone: Color(hex: 0xB3D6D0), art: .stripes, lit: model.captions.on) {
+            model.captions.toggle()
+            go(nil)
+        })
+        t.append(Tile(label: "effects", symbol: "sparkles", bg: Cl.wine, fg: w, accent: Cl.limoncello, tone: Color(hex: 0x94495A), art: .disc, lit: model.effects.any) {
+            go(.page(.you))
+        })
         t.append(Tile(label: "layout", symbol: "rectangle.3.group.fill", bg: Cl.honey, fg: c, accent: Cl.burntTangerine, tone: Color(hex: 0xE2C27F), art: .disc, lit: false) {
             go(.page(.layout))
         })
@@ -292,6 +299,14 @@ private struct YouPage: View {
             .roomRow()
             Section("Your sound") {
                 SoundRow()
+            }
+            .roomRow()
+            Section {
+                EffectToggles(model: model)
+            } header: {
+                Text("Camera effects")
+            } footer: {
+                Text("Made on this iPhone before your video leaves it. Blur covers everything until it finds you.")
             }
             .roomRow()
             Section("Your seat") {
@@ -973,4 +988,24 @@ private struct LayoutPage: View {
 /// A share's name, in the PWA's words.
 @MainActor func shareName(_ model: CallModel, _ owner: String) -> String {
     "\(model.people.first { $0.id == owner }.map(shownName) ?? guestWord)’s screen"
+}
+
+/// The camera effects as toggles, for the You page and getting ready's menu.
+struct EffectToggles: View {
+    @ObservedObject var model: CallModel
+
+    private func on(_ key: WritableKeyPath<CameraEffects, Bool>) -> Binding<Bool> {
+        Binding(get: { model.effects[keyPath: key] }, set: { model.effects[keyPath: key] = $0 })
+    }
+
+    var body: some View {
+        Toggle("Blur background", isOn: on(\.blur))
+        Toggle("Auto low light", isOn: on(\.lowLight))
+        Toggle("Reduce grain", isOn: on(\.grain))
+        Toggle("Portrait light", isOn: on(\.light))
+        Toggle("Mirror my video", isOn: on(\.mirror))
+        Picker("Follow", selection: Binding(get: { model.effects.follow }, set: { model.effects.follow = $0 })) {
+            ForEach(Follow.allCases) { f in Text(f.label).tag(f) }
+        }
+    }
 }

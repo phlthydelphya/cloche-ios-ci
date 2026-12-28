@@ -15,6 +15,10 @@ final class Camera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
     private var input: AVCaptureDeviceInput?
     private let frameLock = NSLock()
     private var frameSink: ((CVPixelBuffer, CMTime) -> Void)?
+    /// The camera effects, on every frame before it goes anywhere.
+    let effects = EffectsBox()
+    private var previews = NSHashTable<SampleView>.weakObjects()
+    private var shown: (on: Bool, flip: Bool) = (false, false)
     @Published private(set) var front = true
     @Published private(set) var running = false
 
@@ -88,11 +92,40 @@ final class Camera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard let raw = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let e = effects.current
+        let pixels = effects.process(raw)
         frameLock.lock()
         let sink = frameSink
+        let views = previews.allObjects
         frameLock.unlock()
+        // With effects on, the preview shows the frames as the room gets them.
+        let state = (on: e.any, flip: (input?.device.position == .front) != e.mirror)
+        if state != shown {
+            shown = state
+            DispatchQueue.main.async { views.forEach { Camera.style($0, state) } }
+        }
+        if e.any, !views.isEmpty, let sample = displaySample(pixels) {
+            for v in views {
+                if v.sample.status == .failed { v.sample.flush() }
+                v.sample.enqueue(sample)
+            }
+        }
         sink?(pixels, CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+    }
+
+    /// Shows a preview the effects frames, as they are now.
+    func addPreview(_ v: SampleView) {
+        frameLock.lock()
+        previews.add(v)
+        frameLock.unlock()
+        let e = effects.current
+        Camera.style(v, (e.any, front != e.mirror))
+    }
+
+    private static func style(_ v: SampleView, _ state: (on: Bool, flip: Bool)) {
+        v.isHidden = !state.on
+        v.transform = state.flip ? CGAffineTransform(scaleX: -1, y: 1) : .identity
     }
 
     /// Sends one NV12 pixel buffer to the door's call.
@@ -130,18 +163,25 @@ final class Camera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBu
 
 /// The camera's picture, mirrored for the front camera as a mirror would.
 struct CameraPreview: UIViewRepresentable {
-    let session: AVCaptureSession
+    let camera: Camera
 
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+        /// The camera with its effects on, over the plain preview while any are on.
+        let processed = SampleView()
     }
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
-        view.preview.session = session
+        view.preview.session = camera.session
         view.preview.videoGravity = .resizeAspectFill
         view.isAccessibilityElement = false
+        view.processed.sample.videoGravity = .resizeAspectFill
+        view.processed.frame = view.bounds
+        view.processed.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(view.processed)
+        camera.addPreview(view.processed)
         return view
     }
 

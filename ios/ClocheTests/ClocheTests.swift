@@ -297,3 +297,26 @@ final class FileTests: XCTestCase {
         XCTAssertEqual(SafeName.of(""), "file")
     }
 }
+
+final class EffectsTests: XCTestCase {
+    func testEffectsStartOffAndKeepWhatIsOn() throws {
+        var e = CameraEffects()
+        XCTAssertFalse(e.any)
+        e.blur = true
+        e.follow = .group
+        XCTAssertEqual(e.count, 2)
+        let back = try JSONDecoder().decode(CameraEffects.self, from: JSONEncoder().encode(e))
+        XCTAssertEqual(back, e)
+    }
+
+    func testNoEffectsLeavesTheFrameAsItIs() {
+        var pixels: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 64, 48, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, nil, &pixels)
+        let box = EffectsBox()
+        XCTAssertTrue(box.process(pixels!) === pixels!)
+        box.current.grain = true
+        let out = box.process(pixels!)
+        XCTAssertEqual(CVPixelBufferGetWidth(out), 64)
+        XCTAssertEqual(CVPixelBufferGetPixelFormatType(out), kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+    }
+}

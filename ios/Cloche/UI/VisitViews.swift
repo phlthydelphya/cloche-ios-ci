@@ -71,7 +71,7 @@ struct WalkingView: View {
         ZStack(alignment: .bottomLeading) {
             RoundedRectangle(cornerRadius: 32, style: .continuous).fill(Cl.avocadoShade)
             if camera {
-                CameraPreview(session: model.camera.session)
+                CameraPreview(camera: model.camera)
                     .scaleEffect(x: model.setup.front ? -1 : 1, y: 1)
                     .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
             } else {

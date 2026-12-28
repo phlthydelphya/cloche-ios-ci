@@ -36,6 +36,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: Cloche uses the camera so the people in your room can see you.
         NSMicrophoneUsageDescription: Cloche uses the microphone so the people in your room can hear you.
+        NSSpeechRecognitionUsageDescription: Cloche turns what people in your room say into captions on this iPhone. The sound never leaves it.
         # Keeps a call's sound going behind other apps. No `voip`: that mode needs
         # CallKit and PushKit, which the app does not use.
         UIBackgroundModes:
@@ -60,6 +61,9 @@ targets:
       - sdk: OpenGLES.framework
       - sdk: QuartzCore.framework
       - sdk: ReplayKit.framework
+      - sdk: Speech.framework
+      - sdk: Vision.framework
+      - sdk: CoreImage.framework
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: VideoToolbox.framework

@@ -128,6 +128,7 @@ jobs:
           shoot 49-speaker room-speaker 2.5 dark
           shoot 51-layout room-layout 2.5 dark
           shoot 52-file-offer room-files 2.5 dark
+          shoot 53-captions room-captions 2.5 dark
           shoot 50-ended ended 2 dark
           xcrun simctl terminate "$UDID" app.getcloche.cloche || true
           ls -la build/screens
