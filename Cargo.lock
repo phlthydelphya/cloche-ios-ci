@@ -359,10 +359,12 @@ dependencies = [
 name = "cloche-ios"
 version = "0.1.0"
 dependencies = [
+ "cloche-android",
  "cloche-mls",
  "cloche-primitives",
  "cloche-rtc",
  "cloche-session",
+ "rustwinui-engine",
  "tokio",
 ]
 

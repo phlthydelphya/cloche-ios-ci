@@ -1,0 +1,698 @@
+import AVFoundation
+import Foundation
+import SwiftUI
+
+/// Where the app is: the order of a visit, from Home to the room and out again.
+enum Screen: Equatable {
+    case start(link: String = "")
+    /// This iPhone failed the security check: no room opens on it.
+    case broken
+    /// A bare room link: the door that takes the invite or its code.
+    case password(roomLink: String)
+    /// Getting ready: a knock with an invite, or, `host`, a room to open on that server.
+    case greenRoom(link: String, host: Bool)
+    case walking(Step, returned: Bool)
+    case inRoom(sound: Bool, camera: Bool)
+    case ended(End, link: String, host: Bool)
+}
+
+/// The camera and mic as this member has them, and the call's sound.
+struct Setup: Equatable {
+    var camera = true
+    var mic = true
+    var front = true
+    /// The mic's noise suppression (the PWA's "Reduce background noise").
+    var quiet = true
+}
+
+/// How Home and Settings look; the room is always dark.
+enum Look: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .system: return "Match iPhone"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+/// The host asked to compare the room code, or this member did.
+enum CodeAsk { case byHost, mine }
+
+/// One line of the room's chat, to the room or to one person.
+struct ChatLine: Identifiable, Equatable {
+    let key: String
+    /// `roomThread`, or the other member's id for a direct conversation.
+    let thread: String
+    let mine: Bool
+    let name: String?
+    let claimedName: String?
+    let fromHost: Bool
+    let body: String
+    let ts: Double?
+    var note: String? = nil
+    var id: String { key }
+}
+
+/// A reaction floating over the stage for a few seconds.
+struct Floating: Identifiable, Equatable {
+    let key: Int
+    let from: String
+    let emoji: String
+    var id: Int { key }
+}
+
+/// A host's rule alert: a guest's camera or mic breaks the room's rules.
+struct RuleToast: Identifiable, Equatable {
+    let id: Int
+    let person: String
+    let text: String
+}
+
+let roomThread = "room"
+let betaPassRequest = URL(string: "https://t.me/cloche_beta_bot")!
+let defaultHostOrigin = "https://getcloche.app"
+let returnedText = "The host moved you to the waiting room. Chat from before you stepped out isn't kept."
+let gateRetry = "That password doesn't look right. Check it and try again."
+let passwordAlone = "That's the room's password on its own. Cloche lets a guest knock only with an invite's code: paste the whole invite link, or ask the host to send it."
+
+/// The link the door tries for `code`: a whole link as it is, else the code after `roomLink`'s #.
+func doorLink(_ roomLink: String, _ code: String) -> String {
+    var c = code.trimmingCharacters(in: .whitespacesAndNewlines)
+    if c.hasPrefix("#") { c.removeFirst() }
+    if c.hasPrefix("https://") || c.hasPrefix("http://") { return c }
+    let base = roomLink.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "#", maxSplits: 1).first.map(String.init) ?? ""
+    return base + "#" + c
+}
+
+/// A room password alone: one word of the password's 27 symbols, with no invite parts.
+func looksLikePassword(_ code: String) -> Bool {
+    var c = code.trimmingCharacters(in: .whitespacesAndNewlines)
+    if c.hasPrefix("#") { c.removeFirst() }
+    c = c.filter { $0 != "-" && $0 != " " }
+    return c.count == 27 && !c.contains(".") && c.allSatisfy { $0.isLetter || $0.isNumber || "*~$=".contains($0) }
+}
+
+/// A server origin to host on, `http(s)://host[:port]`, without a trailing slash.
+func hostOrigin(_ input: String) -> String? {
+    var s = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    while s.hasSuffix("/") { s.removeLast() }
+    return s.range(of: #"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$"#, options: .regularExpression) != nil ? s : nil
+}
+
+/// A beta pass link, as the beta's bot sends it: `https://host/?beta_pass=…`.
+func betaPass(_ input: String) -> (origin: String, pass: String)? {
+    let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    let pattern = #"^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?)/?\?beta_pass=([A-Za-z0-9_-]{16,128})$"#
+    guard let re = try? NSRegularExpression(pattern: pattern),
+          let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+          let o = Range(m.range(at: 1), in: s), let p = Range(m.range(at: 3), in: s) else { return nil }
+    return (String(s[o]), String(s[p]))
+}
+
+/// What the room's rules hold this member's mic and camera at: on, off, or nil when free.
+func ruleLocks(_ room: RoomState, _ me: String?) -> (mic: Rule?, camera: Rule?) {
+    guard let me, !room.isModerator(me) else { return (nil, nil) }
+    let speaker = room.speakers.contains(me)
+    let mic: Rule? = (room.rules.mic == .any || (room.rules.mic == .off && speaker)) ? nil : room.rules.mic
+    let camera: Rule? = room.rules.camera == .any ? nil : room.rules.camera
+    return (mic, camera)
+}
+
+/// Whether a guest's camera and mic break the room's rules, for a moderator's Who's here.
+func breaksRules(_ room: RoomState, _ id: String, camera: Bool?, mic: Bool?) -> Bool {
+    if room.isModerator(id) { return false }
+    func off(_ rule: Rule, _ v: Bool?) -> Bool { (rule == .on && v == false) || (rule == .off && v == true) }
+    let speaker = room.speakers.contains(id)
+    return off(room.rules.camera, camera) || (!(room.rules.mic == .off && speaker) && off(room.rules.mic, mic))
+}
+
+/// Good morning, afternoon or evening, by this iPhone's clock, with the name the room last saw.
+func greeting(_ name: String, hour: Int = Calendar.current.component(.hour, from: Date())) -> String {
+    let part: String
+    switch hour {
+    case 5...11: part = "Good morning"
+    case 12...17: part = "Good afternoon"
+    default: part = "Good evening"
+    }
+    let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return n.isEmpty ? "\(part)." : "\(part), \(n)."
+}
+
+/// Media state in words: only what is resting.
+func resting(_ p: Person) -> String? {
+    switch (p.camera == false, p.mic == false) {
+    case (true, true): return "Camera and mic resting"
+    case (true, false): return "Camera resting"
+    case (false, true): return "Mic resting"
+    default: return nil
+    }
+}
+
+let guestWord = "Guest"
+func shownName(_ p: Person) -> String { p.name ?? guestWord }
+
+private func notSent(_ r: Refusal) -> String {
+    switch r {
+    case .size: return "Not sent. It’s too long."
+    case .rate: return "Not sent. Give it a moment, then send it again."
+    case .offline: return "Not sent. The call isn’t connected."
+    case .gone: return "Not sent. They’ve left the room."
+    case .off: return "Not sent. The host turned off chat for guests."
+    }
+}
+
+/**
+ The whole visit, in memory only: the link and the room are never written to the device, and
+ the name only when asked to remember it.
+ */
+@MainActor
+final class CallModel: ObservableObject {
+    @Published var screen: Screen
+    @Published private(set) var name: String
+    @Published var setup = Setup()
+    @Published private(set) var meta: Meta?
+    @Published private(set) var room = RoomState()
+    @Published private(set) var people: [Person] = []
+    @Published private(set) var speakers: (active: String?, recent: [String]) = (nil, [])
+    @Published private(set) var sharing: [String] = []
+    @Published private(set) var reactions: [Floating] = []
+    @Published private(set) var chat: [ChatLine] = []
+    @Published private(set) var threads: [String] = []
+    @Published var activeThread = roomThread
+    @Published private(set) var unread: [String: Int] = [:]
+    @Published private(set) var notice: String?
+    @Published private(set) var ruleToasts: [RuleToast] = []
+    @Published private(set) var uncovered = false
+    @Published private(set) var selfCovered = false
+    @Published private(set) var roomCode: String?
+    @Published var codeAsk: CodeAsk?
+    @Published private(set) var roomSince: Date?
+    @Published private(set) var away = false
+    @Published private(set) var roomName = ""
+    @Published private(set) var invite: InviteLink = .making
+    @Published private(set) var knocks: [Waiting] = []
+    @Published private(set) var lineDown = false
+    @Published private(set) var hosting = false
+    @Published private(set) var doorNote: String?
+    @Published private(set) var doorCount: DoorCount?
+    @Published private(set) var previewOff = false
+    @Published private(set) var tiles: [Tile] = []
+    @Published private(set) var hearing = false
+    @Published private(set) var micLevel: Double = 0
+
+    @Published var look: Look { didSet { defaults.set(look.rawValue, forKey: Keys.look) } }
+    @Published var seatTone: SeatTone? { didSet { defaults.set(seatTone?.rawValue, forKey: Keys.tone) } }
+    @Published var rememberName: Bool {
+        didSet {
+            defaults.set(rememberName, forKey: Keys.rememberName)
+            defaults.set(rememberName ? name : nil, forKey: Keys.name)
+        }
+    }
+    @Published var joinDefaults: Setup {
+        didSet {
+            defaults.set(joinDefaults.camera, forKey: Keys.joinCamera)
+            defaults.set(joinDefaults.mic, forKey: Keys.joinMic)
+            defaults.set(joinDefaults.quiet, forKey: Keys.quiet)
+        }
+    }
+
+    let camera = Camera()
+    private(set) var door: Door?
+    private var sends = (mic: false, camera: false)
+    private var chatOpen = false
+    private var nextFloat = 0
+    private var nextToast = 0
+    private var reading: Task<Void, Never>?
+    private var polling: Task<Void, Never>?
+    private var peekedAt = Date.distantPast
+    private var returnedToDoor = false
+    private let defaults: UserDefaults
+
+    private enum Keys {
+        static let hostServer = "host_server", betaPass = "beta_pass", betaOrigin = "beta_pass_origin"
+        static let look = "look", walked = "walked", tone = "seat_tone"
+        static let joinCamera = "join_camera", joinMic = "join_mic", quiet = "quiet"
+        static let rememberName = "remember_name", name = "name"
+    }
+
+    init(defaults: UserDefaults = .standard, selfCheck: Bool = Engine.selfCheck()) {
+        self.defaults = defaults
+        screen = selfCheck ? .start() : .broken
+        look = Look(rawValue: defaults.string(forKey: Keys.look) ?? "") ?? .system
+        seatTone = defaults.string(forKey: Keys.tone).flatMap(SeatTone.init(rawValue:))
+        let remember = defaults.bool(forKey: Keys.rememberName)
+        rememberName = remember
+        name = remember ? defaults.string(forKey: Keys.name) ?? "" : ""
+        joinDefaults = Setup(
+            camera: defaults.object(forKey: Keys.joinCamera) as? Bool ?? true,
+            mic: defaults.object(forKey: Keys.joinMic) as? Bool ?? true,
+            front: true,
+            quiet: defaults.object(forKey: Keys.quiet) as? Bool ?? true
+        )
+        setup = joinDefaults
+    }
+
+    // MARK: Preferences
+
+    var walked: Bool { defaults.bool(forKey: Keys.walked) }
+    func walkedThrough() { defaults.set(true, forKey: Keys.walked) }
+    func replayWalkthrough() { defaults.set(false, forKey: Keys.walked) }
+
+    /// The server rooms are opened on: the last one used, else this build's.
+    var hostServer: String { defaults.string(forKey: Keys.hostServer) ?? defaultHostOrigin }
+
+    private func passFor(_ origin: String) -> String? {
+        defaults.string(forKey: Keys.betaOrigin) == origin ? defaults.string(forKey: Keys.betaPass) : nil
+    }
+
+    func hasPass(_ origin: String) -> Bool { passFor(origin) != nil }
+
+    func forgetPass() {
+        defaults.removeObject(forKey: Keys.betaPass)
+        defaults.removeObject(forKey: Keys.betaOrigin)
+        objectWillChange.send()
+    }
+
+    /// Keeps `server` as where this iPhone hosts: a server's address, or a beta pass link.
+    @discardableResult func saveServer(_ server: String) -> String? {
+        let pass = betaPass(server)
+        guard let origin = pass?.origin ?? hostOrigin(server) else { return nil }
+        defaults.set(origin, forKey: Keys.hostServer)
+        if let pass {
+            defaults.set(pass.pass, forKey: Keys.betaPass)
+            defaults.set(origin, forKey: Keys.betaOrigin)
+        }
+        objectWillChange.send()
+        return origin
+    }
+
+    func rename(_ newName: String) {
+        name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if rememberName { defaults.set(name, forKey: Keys.name) }
+    }
+
+    // MARK: The way in
+
+    func isInvite(_ link: String) -> Bool { Engine.isInvite(link.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    func isRoomLink(_ link: String) -> Bool { Engine.isRoomLink(link.trimmingCharacters(in: .whitespacesAndNewlines)) }
+
+    /// A getcloche.app link opened from outside: an invite to getting ready, a room link to its door.
+    func openTapped(_ link: String) {
+        guard door == nil, screen != .broken else { return }
+        toGreenRoom(link)
+    }
+
+    func toGreenRoom(_ link: String) {
+        let l = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isInvite(l) {
+            screen = .greenRoom(link: l, host: false)
+            readMeta(l)
+        } else if isRoomLink(l) {
+            screen = .password(roomLink: l)
+        }
+    }
+
+    /// The password door: nil once it opens on getting ready; otherwise what the door says.
+    func openDoor(_ roomLink: String, _ code: String) -> String? {
+        let link = doorLink(roomLink, code)
+        guard isInvite(link) else { return looksLikePassword(code) ? passwordAlone : gateRetry }
+        toGreenRoom(link)
+        return nil
+    }
+
+    func readMeta(_ link: String) {
+        reading?.cancel()
+        meta = nil
+        reading = Task {
+            let m = await Task.detached { Engine.roomMeta(link) }.value
+            if !Task.isCancelled { meta = m }
+        }
+    }
+
+    /// On from Host: getting ready, to open a room on `server`.
+    @discardableResult func toHostRoom(_ server: String) -> Bool {
+        guard let origin = saveServer(server) else { return false }
+        screen = .greenRoom(link: origin, host: true)
+        return true
+    }
+
+    func toStart(_ link: String = "") {
+        if door == nil { screen = .start(link: link) }
+    }
+
+    func change(_ edit: (inout Setup) -> Void) {
+        edit(&setup)
+        door?.devices(camera: sends.camera && setup.camera, mic: sends.mic && setup.mic)
+        door?.reduceNoise(setup.quiet)
+        if setup.mic && away { comeBack() }
+    }
+
+    // MARK: A visit
+
+    func knock(_ link: String, name displayName: String, mic: Bool, camera: Bool) {
+        visit(link, displayName, mic: mic, camera: camera, host: false)
+    }
+
+    func host(_ origin: String, name displayName: String, mic: Bool, camera: Bool, roomName: String) {
+        visit(origin, displayName, mic: mic, camera: camera, host: true, roomName: roomName)
+    }
+
+    private func visit(_ link: String, _ displayName: String, mic: Bool, camera: Bool, host: Bool, roomName: String = "") {
+        guard door == nil else { return }
+        hosting = host
+        rename(displayName)
+        let call = mic
+        let sendsCamera = call && camera
+        sends = (call, sendsCamera)
+        screen = .walking(.connecting, returned: false)
+        self.roomName = host ? Engine.cleanRoomName(roomName) : Engine.roomName(link)
+        if call { CallAudio.begin() }
+        returnedToDoor = false
+        let setup = self.setup
+        let door = Door.open(
+            link: link, name: name, call: call, camera: sendsCamera,
+            cameraOn: setup.camera, micOn: setup.mic, quiet: setup.quiet,
+            host: host ? link : nil, betaPass: host ? passFor(link) : nil, tone: seatTone,
+            onStep: { [weak self] step in
+                Task { @MainActor in
+                    guard let self else { return }
+                    switch step {
+                    case .inRoom:
+                        self.returnedToDoor = false
+                        self.roomSince = Date()
+                        self.startPolling()
+                    case .knocking:
+                        self.doorNote = nil
+                        self.doorCount = nil
+                    case .returned:
+                        self.returnedToDoor = true
+                        self.leftRoom()
+                    default: break
+                    }
+                    self.screen = step == .inRoom ? .inRoom(sound: call, camera: sendsCamera) : .walking(step, returned: self.returnedToDoor)
+                }
+            },
+            onRoom: { [weak self] event in Task { @MainActor in self?.onRoom(event) } },
+            onEnd: { [weak self] end in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.camera.onFrame(nil)
+                    if call { CallAudio.end() }
+                    self.door = nil
+                    self.leftRoom()
+                    self.invite = .making
+                    self.knocks = []
+                    self.doorNote = nil
+                    self.doorCount = nil
+                    self.hosting = false
+                    self.lineDown = false
+                    if host, end == .passRequired, self.passFor(link) != nil { self.forgetPass() }
+                    self.screen = .ended(end, link: link, host: host)
+                }
+            }
+        )
+        self.door = door
+        if previewOff { door.peepholePreview(false) }
+        sendCamera(sendsCamera)
+    }
+
+    /// The camera's frames go to the door's call, and about every 2 s one to the peephole.
+    private func sendCamera(_ on: Bool) {
+        guard on, let door else {
+            camera.onFrame(nil)
+            return
+        }
+        let front = setup.front
+        camera.onFrame { [weak self] pixels, time in
+            Camera.send(pixels, at: time, to: door)
+            Task { @MainActor in self?.peek(pixels, mirror: front) }
+        }
+        camera.start(front: setup.front)
+    }
+
+    private func peek(_ pixels: CVPixelBuffer, mirror: Bool) {
+        guard case .walking(.knocking, _) = screen, !previewOff, Date().timeIntervalSince(peekedAt) > 2 else { return }
+        peekedAt = Date()
+        door?.peekImage(Camera.peek(pixels, mirror: mirror))
+    }
+
+    private func startPolling() {
+        polling?.cancel()
+        polling = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let door = self.door else { return }
+                self.hearing = self.hearing || door.framesOpened() > 0
+                let now = door.tiles().map { Tile(member: $0.member, frames: 0, width: $0.width, height: $0.height) }
+                if now != self.tiles { self.tiles = now }
+                self.micLevel = door.micLevel() ?? 0
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+    }
+
+    func leave() { door?.cancel() }
+
+    func endForAll() { door?.endForAll() }
+
+    /// What this member saw of the room goes with it.
+    private func leftRoom() {
+        polling?.cancel()
+        people = []
+        reactions = []
+        chat = []
+        threads = []
+        activeThread = roomThread
+        unread = [:]
+        speakers = (nil, [])
+        sharing = []
+        room = RoomState()
+        ruleToasts = []
+        notice = nil
+        uncovered = false
+        selfCovered = false
+        roomCode = nil
+        codeAsk = nil
+        roomSince = nil
+        roomName = ""
+        away = false
+        tiles = []
+        hearing = false
+    }
+
+    private func onRoom(_ e: RoomEvent) {
+        switch e {
+        case .people(let p):
+            let was = people
+            people = p
+            alertPeople(was: was)
+        case .speakers(let active, let recent): speakers = (active, recent)
+        case .sharing(let ids): sharing = ids
+        case .mine: break
+        case .reaction(let from, let emoji): float(from, emoji)
+        case let .message(key, from, fromName, claimedName, fromHost, direct, body, ts):
+            let thread = direct ? from : roomThread
+            if direct { open(thread) }
+            chat.append(ChatLine(key: key, thread: thread, mine: false, name: fromName, claimedName: claimedName, fromHost: fromHost, body: body, ts: ts))
+            if chat.count > 500 { chat.removeFirst(chat.count - 500) }
+            if !chatOpen || activeThread != thread { unread[thread, default: 0] += 1 }
+        case .delivered(let id, let crossed):
+            if crossed { note("self:\(id)", "Sent as the room changed. It may not have reached anyone.") }
+        case .refused(let id, let reason, _): note("self:\(id)", notSent(reason))
+        case .room(let state):
+            let was = room
+            room = state
+            if state.covered && !was.covered { uncovered = false }
+            alertPeople(was: people)
+            hearRoom()
+        case .roomCode(_, let code): roomCode = code
+        case .verifyAsk: codeAsk = .byHost
+        case .line(let up): lineDown = !up
+        case .invite(let link):
+            if case .live(let l) = link { invite = .live(Engine.withRoomName(l, roomName)) } else { invite = link }
+        case .knocks(let w): knocks = w
+        case .doorNote(let t): doorNote = t
+        case .count(let c): doorCount = c
+        case .doorNoteRefused: flash("Your note didn't go out: notes came too fast. Try again in a moment.")
+        case let .turnedOff(cam, mic, by):
+            setup.camera = setup.camera && !cam
+            setup.mic = setup.mic && !mic
+            switch by {
+            case .host: flash("Muted by host")
+            case .rules: if mic { flash("The host has mics off in this room") } else if cam { flash("The host has cameras off in this room") }
+            case .cover: break
+            }
+        }
+    }
+
+    /// Host: a rule alert for each guest whose camera or mic breaks the room's rules.
+    private func alertPeople(was: [Person]) {
+        guard hosting else { return }
+        let breaking = people.filter { !$0.you && breaksRules(room, $0.id, camera: $0.camera, mic: $0.mic) }
+        let ids = Set(breaking.map(\.id))
+        ruleToasts.removeAll { !ids.contains($0.person) }
+        for p in breaking where !ruleToasts.contains(where: { $0.person == p.id }) {
+            let wasBreaking = was.first { $0.id == p.id }.map { breaksRules(room, $0.id, camera: $0.camera, mic: $0.mic) } ?? false
+            if wasBreaking { continue }
+            nextToast += 1
+            let what = room.rules.camera == .on && p.camera == false ? "camera is resting while the room asks for cameras on" : "mic doesn't follow the room's rules"
+            ruleToasts.append(RuleToast(id: nextToast, person: p.id, text: "\(shownName(p))’s \(what)."))
+        }
+    }
+
+    func dismissRuleToast(_ id: Int) { ruleToasts.removeAll { $0.id == id } }
+
+    private func flash(_ text: String) {
+        notice = text
+        Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if notice == text { notice = nil }
+        }
+    }
+
+    private func note(_ key: String, _ text: String) {
+        if let i = chat.firstIndex(where: { $0.key == key }) { chat[i].note = text }
+    }
+
+    private func open(_ thread: String) {
+        if thread != roomThread, !threads.contains(thread) { threads.append(thread) }
+    }
+
+    private func float(_ from: String, _ emoji: String) {
+        nextFloat += 1
+        let f = Floating(key: nextFloat, from: from, emoji: emoji)
+        reactions.append(f)
+        if reactions.count > 24 { reactions.removeFirst() }
+        Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            reactions.removeAll { $0.key == f.key }
+        }
+    }
+
+    // MARK: In the room
+
+    @discardableResult func say(_ body: String) -> Bool {
+        let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let door else { return false }
+        let thread = activeThread
+        let said = door.say(text, to: thread == roomThread ? nil : thread)
+        let now = Date().timeIntervalSince1970 * 1000
+        switch said {
+        case .sent(let id):
+            chat.append(ChatLine(key: "self:\(id)", thread: thread, mine: true, name: name, claimedName: nil, fromHost: hosting, body: text, ts: now))
+            return true
+        case .tooBig:
+            chat.append(ChatLine(key: "self:big:\(now)", thread: thread, mine: true, name: name, claimedName: nil, fromHost: hosting, body: text, ts: now, note: notSent(.size)))
+        case .gone:
+            chat.append(ChatLine(key: "self:gone:\(now)", thread: thread, mine: true, name: name, claimedName: nil, fromHost: hosting, body: text, ts: now, note: notSent(.gone)))
+        case .notInRoom:
+            chat.append(ChatLine(key: "self:off:\(now)", thread: thread, mine: true, name: name, claimedName: nil, fromHost: hosting, body: text, ts: now, note: notSent(.offline)))
+        }
+        return false
+    }
+
+    func select(thread: String) {
+        activeThread = thread
+        unread[thread] = nil
+    }
+
+    func startDirect(_ personId: String) {
+        open(personId)
+        select(thread: personId)
+    }
+
+    func chatShown(_ open: Bool) {
+        chatOpen = open
+        if open { unread[activeThread] = nil }
+    }
+
+    func raiseHand(_ raised: Bool) { door?.raiseHand(raised) }
+    func react(_ emoji: String) { door?.react(emoji) }
+    func answer(_ id: String, _ a: Answer) { door?.answer(id, a) }
+    func admitAll() { door?.admitAll() }
+    func sendDoorNote(_ text: String) { door?.doorNote(text) }
+    func changeInvites(renew: Bool) { door?.changeInvites(renew: renew) }
+    func setRules(_ rules: RoomRules) { door?.setRules(rules) }
+    func direct(_ tool: (Door) -> Void) { if let door { tool(door) } }
+
+    func askVerify() { if door?.askVerify() == true { codeAsk = .mine } }
+    func codeChecked() { codeAsk = nil }
+
+    func setPeepholePreview(_ on: Bool) {
+        previewOff = !on
+        if let door {
+            if !on { door.peekImage(nil) }
+            door.peepholePreview(on)
+        }
+    }
+
+    /// Steps out of the call's sound without leaving the room.
+    func stepOut() {
+        guard !away else { return }
+        away = true
+        door?.setAway(true)
+        change { $0.mic = false }
+        hearRoom()
+    }
+
+    func comeBack() {
+        guard away else { return }
+        away = false
+        door?.setAway(false)
+        hearRoom()
+    }
+
+    /// Covers this member's own screen: camera and mic rest and the room goes quiet.
+    func cover() {
+        selfCovered = true
+        change { $0.camera = false; $0.mic = false }
+        hearRoom()
+    }
+
+    func uncover() {
+        selfCovered = false
+        uncovered = room.covered
+        hearRoom()
+    }
+
+    private func hearRoom() {
+        let covered = (room.covered && !uncovered) || selfCovered
+        door?.hearRoom(!covered && !away)
+    }
+
+    func flip() {
+        setup.front.toggle()
+        camera.use(front: setup.front)
+    }
+
+    #if DEBUG
+    /// A room as Sunday supper has it, for CI's screenshots: no engine, no network.
+    func demoRoom() {
+        hosting = true
+        roomName = "Sunday supper"
+        roomSince = Date().addingTimeInterval(-9600)
+        setup.camera = false
+        people = [
+            Person(id: "you", name: "You", you: true, host: true, hand: false, camera: false, mic: true, tone: seatTone),
+            Person(id: "ama", name: "Ama", you: false, host: false, hand: false, camera: false, mic: true),
+            Person(id: "theo", name: "Theo", you: false, host: false, hand: false, camera: false, mic: false),
+            Person(id: "mina", name: "Mina", you: false, host: false, hand: true, camera: false, mic: true),
+        ]
+        speakers = ("ama", ["ama"])
+        knocks = [Waiting(id: "priya", name: "Priya", returning: false, peek: .seen(camera: false, mic: true, rulesMet: true, previewOff: false, image: nil))]
+        invite = .live("https://getcloche.app/r/demo#demo")
+        roomCode = "41902 77315 06284 59937"
+        hearing = true
+        screen = .inRoom(sound: true, camera: true)
+    }
+    #endif
+}

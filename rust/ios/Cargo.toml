@@ -15,6 +15,11 @@ doctest = false
 cloche-session = { path = "../session" }
 cloche-mls = { path = "../mls" }
 cloche-primitives = { path = "../primitives", features = ["rustcrypto"] }
+rustwinui-engine = { path = "../core" }
+# The room's event lines, the step and end codes and the camera planes are the
+# Android app's contract (rust/android); the iOS app reads the same ones, so
+# both apps change together. Only its plain functions are used here.
+cloche-android = { path = "../android" }
 
 # Media runs on iOS only, so the host build (cargo test) leaves libwebrtc out.
 # Needs LK_CUSTOM_WEBRTC.

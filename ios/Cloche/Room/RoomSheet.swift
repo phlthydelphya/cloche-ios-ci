@@ -1,0 +1,564 @@
+import CoreImage.CIFilterBuiltins
+import SwiftUI
+import UIKit
+
+/**
+ Everything that is not the stage, in one sheet over the room: one row of tabs, and one calm page
+ at a time under it. The stage stays live under the sheet.
+ */
+struct RoomSheet: View {
+    @ObservedObject var model: CallModel
+    @State var tab: RoomTab
+    let hosting: Bool
+    let coHost: Bool
+    @Binding var arrangement: Arrangement
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Page", selection: $tab) {
+                ForEach(roomTabs(hosting: hosting, coHost: coHost)) { t in
+                    Text(t.word).tag(t)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.top, 20)
+            .padding(.bottom, 8)
+            Group {
+                switch tab {
+                case .you: YouPage(model: model, arrangement: $arrangement)
+                case .invite: InvitePage(model: model)
+                case .people: PeoplePage(model: model, hosting: hosting, coHost: coHost) { id in
+                    model.startDirect(id)
+                    tab = .chat
+                }
+                case .chat: ChatPage(model: model)
+                case .room: RoomPage(model: model, hosting: hosting)
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .background(Cl.avocadoSkin.ignoresSafeArea())
+        .foregroundStyle(Cl.whippedCream)
+        .tint(Cl.tangerine)
+        .scrollContentBackground(.hidden)
+        .onAppear { model.chatShown(tab == .chat) }
+        .onChange(of: tab) { model.chatShown($0 == .chat) }
+        .onDisappear { model.chatShown(false) }
+    }
+}
+
+/// A list's look in the room: grouped rows on avocado shade.
+private extension View {
+    func roomList() -> some View {
+        listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Cl.avocadoSkin)
+    }
+
+    func roomRow() -> some View { listRowBackground(Cl.avocadoShade) }
+}
+
+/// Your own page: speak up without talking, your sound, your screen, your seat.
+private struct YouPage: View {
+    @ObservedObject var model: CallModel
+    @Binding var arrangement: Arrangement
+
+    private var me: Person? { model.people.first { $0.you } }
+
+    var body: some View {
+        List {
+            if let me {
+                Section("Speak up without talking") {
+                    Toggle(isOn: Binding(get: { me.hand }, set: { model.raiseHand($0) })) {
+                        SheetRow(title: "Raise your hand", detail: me.hand ? "Your hand is up." : "The room sees it on your seat.") { EmptyView() }
+                    }
+                    HStack(spacing: 10) {
+                        ForEach(RoomEvent.reactions, id: \.self) { emoji in
+                            Button(emoji) { model.react(emoji) }
+                                .font(.system(size: 28))
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Cl.avocadoRaised))
+                                .buttonStyle(PressStyle())
+                                .accessibilityLabel("React \(emoji)")
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .roomRow()
+                Section("Your sound") {
+                    Toggle(isOn: Binding(get: { model.away }, set: { $0 ? model.stepOut() : model.comeBack() })) {
+                        SheetRow(title: "Take a sound break", detail: model.away ? "You hear nothing from the room. Turn this off to come back." : "Stop hearing the room for a while without leaving.") { EmptyView() }
+                    }
+                    Toggle(isOn: Binding(get: { model.setup.quiet }, set: { on in model.change { $0.quiet = on } })) {
+                        SheetRow(title: "Reduce background noise", detail: "Plays through \(CallAudio.route).") { EmptyView() }
+                    }
+                }
+                .roomRow()
+            } else {
+                Text("Your own controls show once you're in the room.").foregroundStyle(Cl.pistachio).roomRow()
+            }
+            Section("Your screen") {
+                Picker("Arrange the room", selection: $arrangement) {
+                    ForEach(Arrangement.allCases) { Text($0.label).tag($0) }
+                }
+                if model.setup.camera, Camera.canFlip {
+                    Button { model.flip() } label: { Label("Flip camera", systemImage: "arrow.triangle.2.circlepath.camera") }
+                }
+                Button { model.cover() } label: {
+                    SheetRow(title: "Cover my screen", detail: "Your camera and mic rest until you lift the cover.") {
+                        Image(systemName: "eye.slash")
+                    }
+                }
+            }
+            .roomRow()
+            Section("Your seat") {
+                Picker("Seat colour", selection: Binding(get: { model.seatTone }, set: { model.seatTone = $0 })) {
+                    Text("Picked for you").tag(SeatTone?.none)
+                    ForEach(SeatTone.allCases) { t in
+                        Label { Text(t.label) } icon: { Circle().fill(t.colour).frame(width: 14, height: 14) }.tag(SeatTone?.some(t))
+                    }
+                }
+                Text("The room sees your new colour the next time you come in.").font(.cl(.footnote)).foregroundStyle(Cl.pistachio)
+            }
+            .roomRow()
+        }
+        .roomList()
+    }
+}
+
+/// The host's invite: the link to send, a code to scan, and a fresh link or none.
+private struct InvitePage: View {
+    @ObservedObject var model: CallModel
+    @State private var copied = false
+    @State private var stopping = false
+
+    var body: some View {
+        List {
+            Section {
+                switch model.invite {
+                case .making:
+                    HStack { ProgressView().tint(Cl.tangerine); Text("Making the invite…") }
+                case .revoked:
+                    Text("Every invite link was stopped. No one new can knock until you make a fresh one.").foregroundStyle(Cl.pistachio)
+                    Button("Make a fresh link") { model.changeInvites(renew: true) }
+                case .live(let link):
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Anyone with this link can knock. You decide who comes in.").foregroundStyle(Cl.pistachio)
+                        if let qr = qrCode(link) {
+                            Image(uiImage: qr).interpolation(.none).resizable().scaledToFit()
+                                .frame(maxWidth: 200).padding(12)
+                                .background(RoundedRectangle(cornerRadius: 20).fill(Cl.whippedCream))
+                                .frame(maxWidth: .infinity)
+                                .accessibilityLabel("A code that opens the invite")
+                        }
+                        Text(link).font(.cl(.footnote)).foregroundStyle(Cl.pistachio).lineLimit(2).textSelection(.enabled)
+                        if let url = URL(string: link) {
+                            ShareLink(item: url, subject: Text("Come in to my Cloche room")) {
+                                Text("Send the invite").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(PillStyle(kind: .primary))
+                        }
+                        Button(copied ? "Copied" : "Copy the link") {
+                            UIPasteboard.general.string = link
+                            copied = true
+                        }
+                        .buttonStyle(PillStyle(kind: .outline, height: 50))
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+            .roomRow()
+            Section {
+                Button("Make a fresh link") { model.changeInvites(renew: true) }
+                Button("Stop the link", role: .destructive) { stopping = true }
+            } footer: {
+                Text("A fresh link stops every one before it, and everyone at the door is turned away.").foregroundStyle(Cl.pistachio)
+            }
+            .roomRow()
+        }
+        .roomList()
+        .confirmationDialog("Stop the invite link?", isPresented: $stopping, titleVisibility: .visible) {
+            Button("Stop it", role: .destructive) { model.changeInvites(renew: false) }
+        } message: {
+            Text("No one new can knock until you make a fresh link.")
+        }
+    }
+
+    private func qrCode(_ text: String) -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let image = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
+              let cg = CIContext().createCGImage(image, from: image.extent) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+}
+
+/// Who's here: the door first, for the host and co-hosts, then everyone in the room.
+private struct PeoplePage: View {
+    @ObservedObject var model: CallModel
+    let hosting: Bool
+    let coHost: Bool
+    let onChat: (String) -> Void
+    @State private var note = ""
+
+    var body: some View {
+        List {
+            if hosting || coHost {
+                Section(model.knocks.count <= 1 ? "At the door" : "At the door · \(model.knocks.count)") {
+                    if model.knocks.isEmpty {
+                        Text("No one is at the door.").foregroundStyle(Cl.pistachio)
+                    }
+                    ForEach(model.knocks) { w in knock(w) }
+                    if model.knocks.count > 1 {
+                        Button("Let everyone in") { model.admitAll() }.disabled(model.knocks.allSatisfy(\.busy))
+                    }
+                }
+                .roomRow()
+                if hosting {
+                    Section {
+                        TextField("Running 5 minutes late", text: $note, axis: .vertical)
+                        Button("Put it on the door") { model.sendDoorNote(note) }.disabled(note.isEmpty || note == model.doorNote)
+                        if model.doorNote != nil { Button("Take the note down", role: .destructive) { model.sendDoorNote(""); note = "" } }
+                    } header: {
+                        Text("Note on the door")
+                    } footer: {
+                        Text("People waiting read it while they knock.").foregroundStyle(Cl.pistachio)
+                    }
+                    .roomRow()
+                }
+            }
+            Section(model.people.count <= 1 ? "In the room" : "In the room · \(model.people.count)") {
+                ForEach(model.people) { p in person(p) }
+            }
+            .roomRow()
+        }
+        .roomList()
+        .onAppear { note = model.doorNote ?? "" }
+    }
+
+    private func knock(_ w: Waiting) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                if case .seen(_, _, _, _, let image?)? = w.peek, let data = Data(base64Encoded: image), let ui = UIImage(data: data) {
+                    Image(uiImage: ui).resizable().scaledToFill().frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .accessibilityLabel("Through the peephole")
+                } else {
+                    Initial(id: w.id, name: w.name ?? "?", size: 48)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(w.name ?? guestWord).font(.cl(.headline, .bold))
+                    Text(peepholeLine(w)).font(.cl(.subheadline)).foregroundStyle(Cl.pistachio)
+                }
+            }
+            Button("Let in") { model.answer(w.id, .letIn) }.buttonStyle(PillStyle(kind: .primary)).disabled(w.busy)
+            HStack(spacing: 8) {
+                if hosting { Button("Not now") { model.answer(w.id, .notNow) }.buttonStyle(PillStyle(kind: .soft, height: 50)).disabled(w.busy) }
+                Button("Not today") { model.answer(w.id, .deny) }.buttonStyle(PillStyle(kind: .danger, height: 50)).disabled(w.busy)
+            }
+        }
+        .padding(.vertical, 6)
+        .buttonStyle(.borderless)
+    }
+
+    private func peepholeLine(_ w: Waiting) -> String {
+        if w.busy { return "The host is answering" }
+        if w.returning { return "Back from the room" }
+        switch w.peek {
+        case .unreadable?: return "No preview"
+        case let .seen(camera, mic, rulesMet, previewOff, _)?:
+            var parts = [camera ? "camera on" : "camera resting", mic ? "mic on" : "mic resting"]
+            if previewOff { parts.append("preview off") }
+            if !rulesMet { parts.append("not following the room's rules") }
+            return "Through the peephole: " + parts.joined(separator: ", ")
+        case nil: return "Waiting to come in"
+        }
+    }
+
+    private func person(_ p: Person) -> some View {
+        HStack(spacing: 12) {
+            Initial(id: p.id, name: shownName(p), size: 40, tone: p.tone)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(p.you ? "You · \(shownName(p))" : shownName(p)).font(.cl(.body, .bold))
+                    if p.hand { Image(systemName: "hand.raised.fill").foregroundStyle(Cl.limoncello).accessibilityLabel("Hand raised") }
+                }
+                let detail = details(p)
+                if !detail.isEmpty { Text(detail.joined(separator: " · ")).font(.cl(.subheadline)).foregroundStyle(Cl.pistachio) }
+                if (hosting || coHost), breaksRules(model.room, p.id, camera: p.camera, mic: p.mic) {
+                    Text("Not following room rules").font(.cl(.subheadline)).foregroundStyle(Cl.tangerine)
+                }
+            }
+            Spacer()
+            if !p.you {
+                Menu {
+                    Button { onChat(p.id) } label: { Label("Message", systemImage: "bubble.left") }
+                    if hosting || coHost { tools(p) }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: 22))
+                }
+                .accessibilityLabel(hosting ? "Host tools for \(shownName(p))" : "More for \(shownName(p))")
+            }
+        }
+    }
+
+    private func details(_ p: Person) -> [String] {
+        var d: [String] = []
+        if p.host { d.append("Host") }
+        if model.room.cohosts.contains(p.id) { d.append("Co-host") }
+        if let r = resting(p) { d.append(r) }
+        if p.away { d.append("Away from the sound") }
+        return d
+    }
+
+    @ViewBuilder private func tools(_ p: Person) -> some View {
+        let cohost = model.room.cohosts.contains(p.id)
+        let speaking = model.room.speakers.contains(p.id)
+        let spotlit = model.room.spotlight.contains(p.id)
+        if hosting {
+            Button { model.direct { $0.spotlight(p.id, on: !spotlit) } } label: { Label(spotlit ? "Take off the spotlight" : "Spotlight", systemImage: "star") }
+            Button { model.direct { $0.cohost(p.id, on: !cohost) } } label: { Label(cohost ? "Remove co-host" : "Make co-host", systemImage: "person.badge.key") }
+            if model.room.rules.mic == .off {
+                Button { model.direct { $0.letSpeak(p.id, on: !speaking) } } label: { Label(speaking ? "Stop letting speak" : "Let speak", systemImage: "mic") }
+            }
+        }
+        Button { model.direct { $0.mute(p.id) } } label: { Label("Rest their mic", systemImage: "mic.slash") }
+        Button { model.direct { $0.sendToWaiting(p.id) } } label: { Label("Back to the door", systemImage: "door.left.hand.closed") }
+        Button(role: .destructive) { model.direct { $0.remove(p.id) } } label: { Label("See them out", systemImage: "rectangle.portrait.and.arrow.right") }
+    }
+}
+
+/// The chat: everyone, or one person, then what was said and the field to say more.
+private struct ChatPage: View {
+    @ObservedObject var model: CallModel
+    @State private var draft = ""
+    @FocusState private var typing: Bool
+
+    private var names: [String: String] { Dictionary(model.people.map { ($0.id, shownName($0)) }, uniquingKeysWith: { a, _ in a }) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !model.threads.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        threadChip(roomThread, "Everyone")
+                        ForEach(model.threads, id: \.self) { threadChip($0, names[$0] ?? guestWord) }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.vertical, 8)
+                .accessibilityLabel("Conversations")
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        let lines = model.chat.filter { $0.thread == model.activeThread }
+                        if lines.isEmpty {
+                            Text(model.activeThread == roomThread ? "Say hello. Messages stay in the room, and go with it." : "Only you and \(names[model.activeThread] ?? guestWord) see these.")
+                                .font(.cl(.subheadline)).foregroundStyle(Cl.pistachio).padding(.top, 24).frame(maxWidth: .infinity)
+                        }
+                        ForEach(lines) { line in bubble(line).id(line.key) }
+                    }
+                    .padding(16)
+                }
+                .onChange(of: model.chat.count) { _ in
+                    if let last = model.chat.last(where: { $0.thread == model.activeThread }) { withAnimation { proxy.scrollTo(last.key, anchor: .bottom) } }
+                }
+            }
+            HStack(spacing: 8) {
+                TextField(model.activeThread == roomThread ? "Message everyone" : "Message \(names[model.activeThread] ?? guestWord)", text: $draft, axis: .vertical)
+                    .lineLimit(1...4)
+                    .focused($typing)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Cl.avocadoShade))
+                    .submitLabel(.send)
+                    .onSubmit(send)
+                Button(action: send) {
+                    Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)).foregroundStyle(Cl.nightChocolate)
+                        .frame(width: 44, height: 44).background(Circle().fill(Cl.tangerine))
+                }
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chatOff)
+                .accessibilityLabel("Send")
+            }
+            .padding(12)
+            if chatOff {
+                Text("The host turned off chat for guests.").font(.cl(.footnote)).foregroundStyle(Cl.pistachio).padding(.bottom, 8)
+            }
+        }
+    }
+
+    private var chatOff: Bool {
+        guard let me = model.people.first(where: { $0.you }) else { return false }
+        return model.room.guestChatOff && !model.room.isModerator(me.id)
+    }
+
+    private func send() {
+        model.say(draft)
+        draft = ""
+    }
+
+    private func threadChip(_ id: String, _ label: String) -> some View {
+        let on = model.activeThread == id
+        let unread = model.unread[id] ?? 0
+        return Button { model.select(thread: id) } label: {
+            HStack(spacing: 6) {
+                Text(label).font(.cl(.subheadline, .bold))
+                if unread > 0 { CountBadge(count: unread) }
+            }
+            .foregroundStyle(on ? Cl.nightChocolate : Cl.whippedCream)
+            .padding(.horizontal, 14).frame(minHeight: 36)
+            .background(Capsule().fill(on ? Cl.tangerine : Cl.avocadoShade))
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func bubble(_ line: ChatLine) -> some View {
+        VStack(alignment: line.mine ? .trailing : .leading, spacing: 4) {
+            if !line.mine {
+                Text((line.name ?? line.claimedName ?? guestWord) + (line.fromHost ? " · Host" : ""))
+                    .font(.cl(.caption, .bold)).foregroundStyle(Cl.pistachio)
+            }
+            Text(line.body)
+                .font(.cl(.body))
+                .foregroundStyle(line.mine ? Cl.nightChocolate : Cl.whippedCream)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(UnevenRect(tl: 20, tr: 20, br: line.mine ? 6 : 20, bl: line.mine ? 20 : 6).fill(line.mine ? Cl.tangerine : Cl.avocadoRaised))
+                .textSelection(.enabled)
+            if let note = line.note { Text(note).font(.cl(.caption, .semibold)).foregroundStyle(Cl.tangerine) }
+        }
+        .frame(maxWidth: .infinity, alignment: line.mine ? .trailing : .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The host's and co-hosts' room tools: who gets in, what guests can do, cameras and mics, the pause.
+private struct RoomPage: View {
+    @ObservedObject var model: CallModel
+    let hosting: Bool
+    @State private var ending = false
+
+    var body: some View {
+        List {
+            if hosting {
+                Section("Who gets in") {
+                    Toggle(isOn: Binding(get: { model.room.locked }, set: { on in model.direct { $0.lock(on) } })) {
+                        SheetRow(title: "Lock the room", detail: "New knocks hear the room is locked.") { EmptyView() }
+                    }
+                }
+                .roomRow()
+            }
+            Section("What guests can do") {
+                Toggle(isOn: Binding(get: { !model.room.guestChatOff }, set: { on in model.direct { $0.guestChatOff(!on) } })) {
+                    SheetRow(title: "Chat", detail: "Messages stay in the room.") { EmptyView() }
+                }
+                Toggle(isOn: Binding(get: { !model.room.guestShareOff }, set: { on in model.direct { $0.guestShareOff(!on) } })) {
+                    SheetRow(title: "Share their screen", detail: "One screen at a time.") { EmptyView() }
+                }
+            }
+            .roomRow()
+            Section {
+                if hosting {
+                    Picker("Cameras", selection: Binding(get: { model.room.rules.camera }, set: { r in var rules = model.room.rules; rules.camera = r; model.setRules(rules) })) {
+                        ForEach(Rule.allCases, id: \.self) { Text(ruleWord($0)).tag($0) }
+                    }
+                    Picker("Microphones", selection: Binding(get: { model.room.rules.mic }, set: { r in var rules = model.room.rules; rules.mic = r; model.setRules(rules) })) {
+                        ForEach(Rule.allCases, id: \.self) { Text(ruleWord($0)).tag($0) }
+                    }
+                }
+                Button("Mute all") { model.direct { $0.muteAll() } }
+                if hosting, !model.room.spotlight.isEmpty {
+                    Button("Clear the spotlight") { model.direct { $0.clearSpotlight() } }
+                }
+            } header: {
+                Text("Cameras and mics")
+            } footer: {
+                Text("Guests’ own apps apply these rules, at the door and in the room. You and your co-hosts aren’t bound by them.").foregroundStyle(Cl.pistachio)
+            }
+            .roomRow()
+            Section("Pause the room") {
+                Toggle(isOn: Binding(get: { model.room.covered }, set: { on in model.direct { $0.coverAll(on) } })) {
+                    SheetRow(title: "Cover everyone", detail: "Cameras and mics rest until you lift it.") { EmptyView() }
+                }
+            }
+            .roomRow()
+            if hosting {
+                Section {
+                    Button("End for all", role: .destructive) { ending = true }
+                } header: {
+                    Text("End the meeting")
+                } footer: {
+                    Text("Everyone leaves, and the invite link stops working.").foregroundStyle(Cl.pistachio)
+                }
+                .roomRow()
+            }
+        }
+        .roomList()
+        .confirmationDialog("End the meeting for everyone?", isPresented: $ending, titleVisibility: .visible) {
+            Button("End for all", role: .destructive) { model.endForAll() }
+            Button("Keep it open", role: .cancel) {}
+        } message: {
+            Text("Everyone leaves the room, and its invite link stops working.")
+        }
+    }
+
+    private func ruleWord(_ r: Rule) -> String {
+        switch r {
+        case .on: return "Must be on"
+        case .off: return "Must be off"
+        case .any: return "Their choice"
+        }
+    }
+}
+
+/// Privacy: what is encrypted, and the room code to read aloud and compare.
+struct PrivacySheet: View {
+    @ObservedObject var model: CallModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Image(systemName: "lock.shield.fill").font(.system(size: 28)).foregroundStyle(Cl.pistachio)
+                    Spacer()
+                    Button("Done") { model.codeChecked(); dismiss() }.font(.cl(.headline, .bold))
+                }
+                Text(model.codeAsk == .byHost ? "The host asks you to compare the room code" : "Encrypted, end to end")
+                    .font(.cl(.title, .bold))
+                BodyText("Everything is encrypted on this iPhone before it leaves. Cloche's server passes it on without being able to open it.")
+                VStack(alignment: .leading, spacing: 10) {
+                    CapsLabel("Room code", color: Cl.pistachio)
+                    if let code = model.roomCode {
+                        Text(code).font(.system(.title2, design: .monospaced).weight(.bold)).foregroundStyle(Cl.whippedCream)
+                            .textSelection(.enabled)
+                            .accessibilityLabel("Room code \(code.map { String($0) }.joined(separator: " "))")
+                    } else {
+                        Text("The code shows once the room's keys are ready.").foregroundStyle(Cl.pistachio)
+                    }
+                    BodyText("Read it aloud to each other. If yours match, it's only you and your people in here.")
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Cl.avocadoShade))
+                if model.hosting {
+                    OutlinePill("Ask everyone to compare") { model.askVerify() }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(["Cloche records nothing.", "No account, and nothing kept after the room.", "Your camera and mic rest whenever you say."], id: \.self) { line in
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Cl.tangerine)
+                            Text(line).font(.cl(.body))
+                        }
+                    }
+                }
+            }
+            .padding(24)
+        }
+        .background(Cl.avocadoSkin.ignoresSafeArea())
+        .foregroundStyle(Cl.whippedCream)
+        .environment(\.colorScheme, .dark)
+    }
+}

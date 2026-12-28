@@ -3,7 +3,7 @@ name: ios-build
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/ios-scaffold]
+    branches: [main, feat/ios-scaffold, feat/ios-complete]
     paths:
       - ios/**
       - rust/**
@@ -20,14 +20,24 @@ permissions:
 jobs:
   simulator:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      # The engine only changes with rust/ and what builds it: a Swift-only change reuses it.
+      - name: Reuse the engine when it hasn't changed
+        id: engine
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ios/build/ClocheEngine.xcframework
+          key: engine-${{ hashFiles('rust/**', 'third_party/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/fetch-webrtc.sh', 'ios/build-ios-engine.sh') }}
+      - name: Engine host tests (the C ABI's plain functions)
+        run: cargo test --locked -p cloche-ios
       - run: brew install xcodegen
-      - run: ios/build-ios-engine.sh
+      - if: steps.engine.outputs.cache-hit != 'true'
+        run: ios/build-ios-engine.sh
       - run: xcodegen generate
         working-directory: ios
       - name: Build for the simulator
@@ -43,8 +53,8 @@ jobs:
           xcodebuild -project Cloche.xcodeproj -scheme Cloche
           -destination 'generic/platform=iOS'
           -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build
-      - name: Run the engine checks in a simulator
-        working-directory: ios
+      - name: Boot an iPhone simulator
+        id: sim
         run: |
           udid="$(xcrun simctl list devices available --json | python3 -c '
           import json, sys
@@ -57,15 +67,67 @@ jobs:
           ')"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
-          xcrun simctl install "$udid" build/sim/Build/Products/Debug-iphonesimulator/Cloche.app
-          xcrun simctl launch --console-pty "$udid" app.getcloche.cloche > build/launch.log 2>&1 &
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Unit tests
+        working-directory: ios
+        run: >-
+          xcodebuild -project Cloche.xcodeproj -scheme Cloche
+          -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}"
+          -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO test
+      - name: Run the engine checks in the simulator
+        working-directory: ios
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/Cloche.app
+          xcrun simctl launch --console-pty "$UDID" app.getcloche.cloche -cloche-check > build/launch.log 2>&1 &
           for _ in $(seq 60); do
             grep -q CLOCHE_CHECK build/launch.log && break
             sleep 2
           done
           cat build/launch.log
-          xcrun simctl terminate "$udid" app.getcloche.cloche || true
+          xcrun simctl terminate "$UDID" app.getcloche.cloche || true
           grep -q 'CLOCHE_CHECK engine=true media=true' build/launch.log
+      # Each screen opened straight from a launch argument, photographed light and dark.
+      - name: Photograph the screens
+        working-directory: ios
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          mkdir -p build/screens
+          xcrun simctl privacy "$UDID" grant camera app.getcloche.cloche || true
+          xcrun simctl privacy "$UDID" grant microphone app.getcloche.cloche || true
+          xcrun simctl status_bar "$UDID" override --time 18:05 --batteryState charged --batteryLevel 100 || true
+          shoot() { # name, launch screen, seconds, appearance
+            xcrun simctl ui "$UDID" appearance "$4"
+            xcrun simctl terminate "$UDID" app.getcloche.cloche >/dev/null 2>&1 || true
+            xcrun simctl launch "$UDID" app.getcloche.cloche -cloche-screen "$2" >/dev/null
+            sleep "$3"
+            xcrun simctl io "$UDID" screenshot "build/screens/$1.png" >/dev/null
+          }
+          shoot 01-splash-drawing splash 2.5 light
+          shoot 02-splash-checks splash 5 light
+          shoot 03-splash-dark splash 5 dark
+          for n in 0 1 2 3 4 5; do shoot "1$n-evening-$n" "evening:$n" 3 light; done
+          for n in 0 1 2 3 4; do shoot "2$n-tour-$n" "tour:$n" 3 light; done
+          shoot 30-home home 2 light
+          shoot 31-home-dark home 2 dark
+          shoot 32-getting-ready ready 2 light
+          shoot 33-knock knock 3 light
+          shoot 34-preferences settings 2 light
+          shoot 35-room room 2 dark
+          shoot 36-room-sheet room-sheet 3 dark
+          shoot 37-ended ended 2 light
+          xcrun simctl terminate "$UDID" app.getcloche.cloche || true
+          ls -la build/screens
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloche-ios-screens
+          path: ios/build/screens
+          if-no-files-found: ignore
+          retention-days: 14
 
       # Signing and TestFlight, once there is an Apple Developer account. Keep
       # every value in repository (or Codemagic) secrets, never in this file:
