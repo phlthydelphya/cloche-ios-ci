@@ -1,4 +1,5 @@
 import XCTest
+import CoreVideo
 @testable import Cloche
 
 /// The engine's lines as rust/android/src/room.rs writes them (its own tests' cases).
