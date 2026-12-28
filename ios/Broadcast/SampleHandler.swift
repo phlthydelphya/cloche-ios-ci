@@ -1,10 +1,12 @@
+import AVFoundation
 import CoreVideo
 import ReplayKit
 import VideoToolbox
 
 /// The screen broadcast iOS starts from Cloche's share tile. It scales each
 /// picture of the screen to at most 1280 on its long side, about 15 a second,
-/// and hands it to the app, which sends it to the room. No sound.
+/// and hands it to the app, which sends it to the room, with the sound other
+/// apps play.
 final class SampleHandler: RPBroadcastSampleHandler {
     private var fd: Int32 = -1
     private var last: CFTimeInterval = 0
@@ -12,6 +14,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var pool: CVPixelBufferPool?
     private var poolSize = (width: 0, height: 0)
     private var packed: [UInt8] = []
+    private let resampler = Resampler()
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         fd = ScreenPipe.path.map { ScreenPipe.socket($0, listen: false) } ?? -1
@@ -25,6 +28,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
     override func broadcastFinished() { hangUp() }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with type: RPSampleBufferType) {
+        if type == .audioApp, fd >= 0 {
+            sound(sampleBuffer)
+            return
+        }
         guard type == .video, fd >= 0, let source = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let now = CACurrentMediaTime()
         guard now - last >= 1.0 / 15 else { return }
@@ -32,6 +39,28 @@ final class SampleHandler: RPBroadcastSampleHandler {
         let size = ScreenPipe.size(CVPixelBufferGetWidth(source), CVPixelBufferGetHeight(source))
         guard let picture = scale(source, size) else { return }
         if !send(picture, size) {
+            hangUp()
+            stop("Cloche stopped sharing your screen.")
+        }
+    }
+
+    /// The sound other apps play, as the share sends it.
+    private func sound(_ sample: CMSampleBuffer) {
+        guard let desc = CMSampleBufferGetFormatDescription(sample),
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc),
+              let format = AVAudioFormat(streamDescription: asbd) else { return }
+        let frames = AVAudioFrameCount(CMSampleBufferGetNumSamples(sample))
+        guard frames > 0, let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
+        pcm.frameLength = frames
+        guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(frames), into: pcm.mutableAudioBufferList) == noErr else { return }
+        let samples = resampler.convert(pcm)
+        guard !samples.isEmpty else { return }
+        var head = [UInt32](repeating: 0, count: ScreenPipe.headerSize / 4)
+        head[0] = ScreenPipe.soundMagic
+        head[1] = UInt32(samples.count)
+        let ok = head.withUnsafeBytes { ScreenPipe.write(fd, $0.baseAddress!, ScreenPipe.headerSize) }
+            && samples.withUnsafeBytes { ScreenPipe.write(fd, $0.baseAddress!, $0.count) }
+        if !ok {
             hangUp()
             stop("Cloche stopped sharing your screen.")
         }

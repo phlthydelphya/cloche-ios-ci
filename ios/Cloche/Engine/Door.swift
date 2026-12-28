@@ -291,6 +291,9 @@ final class Door: @unchecked Sendable {
     /// Host: Screen Capture Deterrence for the room.
     @discardableResult func captureDeterrence(_ on: Bool) -> Bool { live(false) { cloche_door_capture_deterrence($0, on) } }
 
+    /// Host of a paid room: meeting notes on or off for the room.
+    @discardableResult func setNotes(_ on: Bool) -> Bool { live(false) { cloche_door_set_notes($0, on) } }
+
     /// Host: file sharing for the room.
     @discardableResult func fileShare(_ on: Bool) -> Bool { live(false) { cloche_door_file_share($0, on) } }
 

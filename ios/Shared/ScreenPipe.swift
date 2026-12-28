@@ -1,14 +1,19 @@
 import Darwin
 import Foundation
 
-/// How the screen broadcast hands its pictures to the app: a Unix socket in the
-/// app group's shared folder, each picture a 32-byte header (`magic`, width,
-/// height, then zeros) and the NV12 planes packed row after row.
+/// How the screen broadcast hands its pictures and sound to the app: a Unix
+/// socket in the app group's shared folder, each picture a 32-byte header
+/// (`magic`, width, height, then zeros) and the NV12 planes packed row after
+/// row, each piece of sound a header (`soundMagic`, its sample count) and the
+/// samples.
 enum ScreenPipe {
     static let group = "group.app.getcloche.cloche"
     /// The longest side sent, as Android's ScreenShare.
     static let maxSide = 1280
     static let magic: UInt32 = 0x434C_5343
+    /// A message of sound instead: header[1] is the count of 16-bit samples that follow,
+    /// stereo at 48 kHz, interleaved.
+    static let soundMagic: UInt32 = 0x434C_5341
     static let headerSize = 32
 
     static var path: String? {

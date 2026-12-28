@@ -284,6 +284,15 @@ impl Listener for Swift {
             }
             return;
         }
+        // Meeting notes: the Android shell makes none, this one does.
+        if let RoomEvent::Notes { paid, on, lapsed } = &e {
+            let flag = |b: bool| if b { "1" } else { "0" };
+            let line = ["notes", flag(*paid), flag(*on), flag(*lapsed)].join("\u{1F}");
+            if let Ok(l) = CString::new(line) {
+                (self.on_room)(self.context, l.as_ptr());
+            }
+            return;
+        }
         let Some(line) = room::line(&e) else {
             return;
         };
@@ -533,6 +542,16 @@ pub unsafe extern "C" fn cloche_door_capture_deterrence(handle: *const Door, on:
     guard(false, || {
         door(handle).is_some_and(|d| d.set_capture_deterrence(on))
     })
+}
+
+/// Host of a paid room: meeting notes on or off for the room
+/// (`Door::set_notes`). False when it can't be said.
+///
+/// # Safety
+/// `handle` is null or a live door.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_set_notes(handle: *const Door, on: bool) -> bool {
+    guard(false, || door(handle).is_some_and(|d| d.set_notes(on)))
 }
 
 /// Live captions on or off (`Door::set_captions`): while on, each heard

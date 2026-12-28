@@ -321,3 +321,22 @@ final class EffectsTests: XCTestCase {
         XCTAssertEqual(CVPixelBufferGetPixelFormatType(out), kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
     }
 }
+
+final class NotesTests: XCTestCase {
+    func testTheNotesLineReads() {
+        let f = RoomEvent.field
+        XCTAssertEqual(RoomEvent.parse(["notes", "1", "0", "1"].joined(separator: f)), .notes(paid: true, on: false, lapsed: true))
+        XCTAssertNil(RoomEvent.parse(["notes", "1"].joined(separator: f)))
+    }
+
+    func testALongCallIsCutIntoPartsAndItsStartLeftOut() {
+        let line = String(repeating: "a", count: 1000)
+        let short = NoteMaker.parts(["Ada: hi", "You: hello"])
+        XCTAssertEqual(short.parts, ["Ada: hi\nYou: hello"])
+        XCTAssertFalse(short.partial)
+        let long = NoteMaker.parts(Array(repeating: line, count: 60))
+        XCTAssertEqual(long.parts.count, NoteMaker.rounds)
+        XCTAssertTrue(long.partial)
+        XCTAssertTrue(long.parts.allSatisfy { $0.count <= NoteMaker.part })
+    }
+}

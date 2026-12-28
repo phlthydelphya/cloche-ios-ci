@@ -89,6 +89,7 @@ struct RoomView: View {
         .keptOffCaptures(guarded)
         .ignoresSafeArea()
         .background(FloatSource(floating: model.floating).ignoresSafeArea())
+        .background(TranslationHost(captions: model.captions))
         .preferredColorScheme(.dark)
         .sheet(item: $panel) { p in
             Group {
@@ -143,8 +144,10 @@ struct RoomView: View {
             }
             VStack(spacing: 10) {
                 if chrome { topBar.transition(.move(edge: .top).combined(with: .opacity)) }
+                if model.notesMark { NotesMark() }
                 notes
                 Spacer(minLength: 0)
+                FilmBar(films: model.films)
                 CaptionsStrip(captions: model.captions)
                 reactions
                 if model.hosting, others.isEmpty, chrome { emptyInvite }
@@ -666,7 +669,8 @@ struct CaptionsStrip: View {
                     Text("Captions are on. Words show here as people talk.").font(.board(14, .semibold)).foregroundStyle(Cl.oat)
                 }
                 ForEach(captions.lines.suffix(3)) { line in
-                    (Text(line.who).foregroundColor(Cl.honey) + Text("  ") + Text(line.text))
+                    (Text(line.who).foregroundColor(Cl.honey) + Text("  ")
+                        + (line.translated.map { Text($0).foregroundColor(Cl.tangerine) } ?? Text(line.text)))
                         .font(.board(15, .semibold))
                         .lineLimit(2)
                         .opacity(line.done ? 0.85 : 1)
@@ -677,6 +681,47 @@ struct CaptionsStrip: View {
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Cl.dock.opacity(0.88)))
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Captions")
+        }
+    }
+}
+
+/// Shown to everyone while the host has meeting notes on.
+struct NotesMark: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Glyph("note.text", size: 14, ink: Cl.oat, accent: Cl.tangerine)
+            Text("meeting notes are on").font(.board(13, .bold)).foregroundStyle(Cl.oat)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(Capsule().fill(Cl.dock.opacity(0.8)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The film playing into the room: its name, pause, the next one and stop.
+struct FilmBar: View {
+    @ObservedObject var films: Films
+
+    var body: some View {
+        if films.playing {
+            HStack(spacing: 10) {
+                Glyph("film.fill", size: 20, ink: Cl.whippedCream, accent: Cl.tangerine)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(films.title ?? "your film").font(.board(15)).lineLimit(1)
+                    Text(films.left > 1 ? "playing for the room · \(films.left - 1) more" : "playing for the room").font(.board(12, .semibold)).foregroundStyle(Cl.oat)
+                }
+                Spacer(minLength: 0)
+                Button { films.pause() } label: { Image(systemName: films.paused ? "play.fill" : "pause.fill") }
+                    .accessibilityLabel(films.paused ? "Play" : "Pause")
+                if films.left > 1 {
+                    Button { films.next() } label: { Image(systemName: "forward.end.fill") }.accessibilityLabel("Next film")
+                }
+                Button { films.stop() } label: { Image(systemName: "stop.fill") }.accessibilityLabel("Stop the film")
+            }
+            .font(.system(size: 18, weight: .bold))
+            .foregroundStyle(Cl.whippedCream)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Cl.dock.opacity(0.9)))
         }
     }
 }

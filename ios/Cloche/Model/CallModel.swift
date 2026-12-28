@@ -238,10 +238,27 @@ final class CallModel: ObservableObject {
     let camera = Camera()
     /// Live captions, made on this iPhone.
     let captions = Captions()
+    /// Films and playlists played into the room.
+    let films = Films()
+    /// Meeting notes: the room is paid and the host has them on (shown to everyone).
+    @Published private(set) var notesRoom = (paid: false, on: false, lapsed: false)
+    /// This member wants notes at the end of a call where they're on.
+    @Published var notesWanted: Bool {
+        didSet {
+            defaults.set(notesWanted, forKey: Keys.notesWanted)
+            keepNotes()
+        }
+    }
+    /// The last call's notes, shown once on the ended screen.
+    @Published private(set) var endNotes: MeetingNotes?
+    @Published private(set) var makingNotes = false
     /// The camera effects, kept for the next time.
     @Published var effects: CameraEffects {
         didSet {
-            camera.effects.current = effects
+            notesWanted = defaults.object(forKey: Keys.notesWanted) as? Bool ?? true
+        camera.effects.current = effects
+        films.door = { [weak self] in self?.door }
+        films.note = { [weak self] in self?.flash($0) }
             defaults.set(try? JSONEncoder().encode(effects), forKey: Keys.effects)
         }
     }
@@ -282,6 +299,7 @@ final class CallModel: ObservableObject {
         static let rememberName = "remember_name", name = "name"
         static let secure = "secure", captureDeterrence = "capture_deterrence"
         static let effects = "camera_effects"
+        static let notesWanted = "notes_wanted"
     }
 
     init(defaults: UserDefaults = .standard, selfCheck: Bool = Engine.selfCheck()) {
@@ -557,7 +575,19 @@ final class CallModel: ObservableObject {
         myShare = nil
         screenIn.close()
         screenIn.door = nil
-        captions.stop()
+        films.stop()
+        // Notes from what the captions kept, made once the call is over, then shown once.
+        let transcript = captions.takeTranscript()
+        captions.reset()
+        notesRoom = (false, false, false)
+        if !transcript.isEmpty {
+            makingNotes = true
+            Task {
+                let notes = await NoteMaker.make(transcript)
+                self.endNotes = notes
+                self.makingNotes = false
+            }
+        }
         sharingScreen = false
         files.forget()
     }
@@ -595,6 +625,9 @@ final class CallModel: ObservableObject {
             }
         case .file(let f): files.on(f)
         case .capture(let on): captureAsked = on
+        case let .notes(paid, on, lapsed):
+            notesRoom = (paid, on, lapsed)
+            keepNotes()
         case .reaction(let from, let emoji): float(from, emoji)
         case let .message(key, from, fromName, claimedName, fromHost, direct, body, ts):
             let thread = direct ? from : roomThread
@@ -804,6 +837,33 @@ final class CallModel: ObservableObject {
     // MARK: Capture and files
 
     /// Host: Screen Capture Deterrence; the choice opens the next hosted room the same way.
+    /// Meeting notes are on in this room: everyone is shown.
+    var notesMark: Bool { notesRoom.paid && notesRoom.on }
+
+    /// Host of a paid room: meeting notes on or off for everyone.
+    func setNotes(_ on: Bool) { door?.setNotes(on) }
+
+    /// Keeps the call's words for notes only while every part allows it (notes' `Switch`).
+    private func keepNotes() {
+        let allowed = notesRoom.paid && (notesRoom.on || notesRoom.lapsed) && notesWanted && NoteMaker.available
+        captions.keepForNotes(allowed)
+    }
+
+    /// The notes have been seen: they go.
+    func forgetNotes() {
+        endNotes = nil
+        makingNotes = false
+    }
+
+    /// Plays films into the room, if a share may start.
+    func playFilms(_ urls: [URL]) {
+        if shareTurnedOff || sharingScreen {
+            flash(shareTurnedOff ? shareGuestOff : "Stop sharing your screen to play a film.")
+            return
+        }
+        films.play(urls)
+    }
+
     /// Screen sharing needs the app group the broadcast reaches the app through.
     var canShareScreen: Bool { ScreenPipe.path != nil }
 
