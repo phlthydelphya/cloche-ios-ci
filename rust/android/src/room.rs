@@ -4,6 +4,7 @@
 //! turns every C0 control in a name or a message into U+FFFD, keeping only a
 //! body's line feeds. An absent name or state is an empty field.
 
+use cloche_session::files::{fid_text, FileBlock, FileEvent, FileProblem};
 use cloche_session::{
     DoorCount, InviteLink, MyShare, OffBy, Peephole, Person, Refusal, RoomEvent, Waiting,
 };
@@ -64,6 +65,99 @@ fn waiting(w: &Waiting) -> String {
         ]),
     }
     f.join(&PERSON.to_string())
+}
+
+/// A file event's fields after `file`. None for a chunk, whose bytes go to
+/// `Listener.onFileChunk` as they are, and for `Offered`, which changes
+/// nothing on screen.
+fn file(e: &FileEvent) -> Option<Vec<String>> {
+    let mut f: Vec<String> = vec!["file".into()];
+    let mut put = |parts: &[&str]| f.extend(parts.iter().map(|&p| p.to_owned()));
+    match e {
+        FileEvent::Room { block, on, can_set } => put(&[
+            "room",
+            match block {
+                None => "",
+                Some(FileBlock::Fips) => "fips",
+                Some(FileBlock::OldServer) => "old-server",
+                Some(FileBlock::NotHeard) => "not-heard",
+                Some(FileBlock::Off) => "off",
+                Some(FileBlock::GuestChat) => "guest-chat",
+            },
+            flag(*on),
+            flag(*can_set),
+        ]),
+        FileEvent::NotOffered { fids, why } => {
+            let (why, max) = match why {
+                FileProblem::Blocked => ("blocked", 0),
+                FileProblem::NoOne => ("no-one", 0),
+                FileProblem::OneAtATime => ("one-at-a-time", 0),
+                FileProblem::TooMany => ("too-many", 0),
+                FileProblem::TooBig(max) => ("too-big", *max),
+                FileProblem::DropTooBig => ("drop-too-big", 0),
+                FileProblem::Waiting => ("waiting", 0),
+                FileProblem::Failed => ("failed", 0),
+            };
+            let ids: Vec<String> = fids.iter().map(fid_text).collect();
+            put(&["not-offered", why, &max.to_string(), &ids.join(",")]);
+        }
+        FileEvent::Offer {
+            fid,
+            from,
+            from_name,
+            direct,
+            name,
+            size,
+            drop,
+            ..
+        } => {
+            let (drop_id, index, count) = drop
+                .map_or((String::new(), 0, 1), |(id, index, count)| {
+                    (fid_text(&id), index, count)
+                });
+            put(&[
+                "offer",
+                &fid_text(fid),
+                from,
+                from_name.as_deref().unwrap_or(""),
+                flag(*direct),
+                name,
+                &size.to_string(),
+                &drop_id,
+                &index.to_string(),
+                &count.to_string(),
+            ]);
+        }
+        FileEvent::Need { fid, at, len } => {
+            put(&["need", &fid_text(fid), &at.to_string(), &len.to_string()]);
+        }
+        FileEvent::Progress {
+            fid,
+            done,
+            accepted,
+            arrived,
+            paused,
+        } => put(&[
+            "progress",
+            &fid_text(fid),
+            &done.to_string(),
+            &accepted.to_string(),
+            &arrived.to_string(),
+            flag(*paused),
+        ]),
+        FileEvent::Received { fid } => put(&["received", &fid_text(fid)]),
+        FileEvent::Sent { fid, arrived } => put(&["sent", &fid_text(fid), &arrived.to_string()]),
+        FileEvent::Dropped { fid, by } => put(&["dropped", &fid_text(fid), by]),
+        FileEvent::Failed { fid, why } => put(&["failed", &fid_text(fid), why.as_str()]),
+        FileEvent::Cancelled { fid, by_sender } => {
+            put(&["cancelled", &fid_text(fid), flag(*by_sender)]);
+        }
+        FileEvent::Expired { fid } => put(&["expired", &fid_text(fid)]),
+        FileEvent::Withdrawn { fid } => put(&["withdrawn", &fid_text(fid)]),
+        FileEvent::Closed { fid } => put(&["closed", &fid_text(fid)]),
+        FileEvent::Chunk { .. } | FileEvent::Offered { .. } => return None,
+    }
+    Some(f)
 }
 
 /// One event's line, or `None` for an event the app isn't told.
@@ -224,11 +318,8 @@ pub fn line(e: &RoomEvent) -> Option<String> {
         RoomEvent::HostLink(_) | RoomEvent::BackAsHost => return None,
         // Meeting notes: this shell makes none.
         RoomEvent::Notes { .. } => return None,
-        // Capture deterrence: this shell doesn't follow the host's switch yet.
-        RoomEvent::CaptureDeterrence(_) => return None,
-        // Files: this shell has no screen for them yet. It answers no offer, so none is sent
-        // to it, and as host it never turns sharing on.
-        RoomEvent::File(_) => return None,
+        RoomEvent::CaptureDeterrence(on) => vec!["capture".into(), flag(*on).into()],
+        RoomEvent::File(f) => file(f)?,
     };
     Some(fields.join(&FIELD.to_string()))
 }
@@ -251,6 +342,66 @@ mod tests {
         );
         assert_eq!(line(&RoomEvent::HostLink(link)), None);
         assert_eq!(line(&RoomEvent::BackAsHost), None);
+    }
+
+    /// The lines `FileEventTest.kt` reads.
+    #[test]
+    fn file_events_are_lines() {
+        use cloche_session::files::{CancelReason, FileBytes};
+        let fid = [7u8; 16];
+        let id = "BwcHBwcHBwcHBwcHBwcHBw";
+        let file = |e| shown(&RoomEvent::File(e));
+        assert_eq!(
+            file(FileEvent::Room {
+                block: Some(FileBlock::Off),
+                on: false,
+                can_set: true
+            }),
+            "file\u{1F}room\u{1F}off\u{1F}0\u{1F}1"
+        );
+        assert_eq!(
+            file(FileEvent::NotOffered {
+                fids: vec![fid, fid],
+                why: FileProblem::TooBig(26_214_400)
+            }),
+            format!("file\u{1F}not-offered\u{1F}too-big\u{1F}26214400\u{1F}{id},{id}")
+        );
+        assert_eq!(
+            file(FileEvent::Offer {
+                fid,
+                from: "a1".into(),
+                from_name: None,
+                direct: true,
+                name: "notes.txt".into(),
+                size: 12,
+                mime: "text/plain".into(),
+                expires_ms: 1,
+                drop: Some((fid, 1, 3)),
+            }),
+            format!("file\u{1F}offer\u{1F}{id}\u{1F}a1\u{1F}\u{1F}1\u{1F}notes.txt\u{1F}12\u{1F}{id}\u{1F}1\u{1F}3")
+        );
+        assert_eq!(
+            file(FileEvent::Failed {
+                fid,
+                why: CancelReason::Off
+            }),
+            format!("file\u{1F}failed\u{1F}{id}\u{1F}off")
+        );
+        let chunk = FileEvent::Chunk {
+            fid,
+            at: 0,
+            bytes: FileBytes::new(vec![1]),
+        };
+        assert_eq!(line(&RoomEvent::File(chunk)), None);
+    }
+
+    #[test]
+    fn the_capture_rule_is_one_line() {
+        assert_eq!(shown(&RoomEvent::CaptureDeterrence(true)), "capture\u{1F}1");
+        assert_eq!(
+            shown(&RoomEvent::CaptureDeterrence(false)),
+            "capture\u{1F}0"
+        );
     }
 
     #[test]

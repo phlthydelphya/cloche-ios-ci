@@ -141,10 +141,12 @@ enum Engine {
 private final class Listener {
     let onStep: (Step) -> Void
     let onRoom: (RoomEvent) -> Void
+    let onFile: (String, Int64, Data) -> Void
 
-    init(onStep: @escaping (Step) -> Void, onRoom: @escaping (RoomEvent) -> Void) {
+    init(onStep: @escaping (Step) -> Void, onRoom: @escaping (RoomEvent) -> Void, onFile: @escaping (String, Int64, Data) -> Void) {
         self.onStep = onStep
         self.onRoom = onRoom
+        self.onFile = onFile
     }
 }
 
@@ -156,6 +158,12 @@ private let stepCallback: ClocheStepFn = { context, code in
 private let roomCallback: ClocheRoomFn = { context, line in
     guard let context, let line, let event = RoomEvent.parse(String(cString: line)) else { return }
     Unmanaged<Listener>.fromOpaque(context).takeUnretainedValue().onRoom(event)
+}
+
+private let fileCallback: ClocheFileFn = { context, fid, at, bytes, len in
+    guard let context, let fid else { return }
+    let data = bytes.map { Data(bytes: $0, count: len) } ?? Data()
+    Unmanaged<Listener>.fromOpaque(context).takeUnretainedValue().onFile(String(cString: fid), Int64(at), data)
 }
 
 /**
@@ -278,6 +286,68 @@ final class Door: @unchecked Sendable {
         return out
     }
 
+    // MARK: Files and capture
+
+    /// Host: Screen Capture Deterrence for the room.
+    @discardableResult func captureDeterrence(_ on: Bool) -> Bool { live(false) { cloche_door_capture_deterrence($0, on) } }
+
+    /// Host: file sharing for the room.
+    @discardableResult func fileShare(_ on: Bool) -> Bool { live(false) { cloche_door_file_share($0, on) } }
+
+    /// Offers files (name and size each) to the room, or to `to` alone: their ids in order, or nil.
+    func offerFiles(_ files: [(name: String, size: Int64)], to: String?) -> [String]? {
+        let rows = files.map { $0.name.replacingOccurrences(of: RoomEvent.field, with: " ").replacingOccurrences(of: "\u{1E}", with: " ") + RoomEvent.field + String($0.size) }
+            .joined(separator: "\u{1E}")
+        let text = live(nil as String?) { Engine.take(cloche_door_file_offer($0, to ?? "", rows)) }
+        return text.map { $0.split(separator: ",").map(String.init) }
+    }
+
+    @discardableResult func answerFile(_ id: String, accept: Bool) -> Bool { live(false) { cloche_door_file_answer($0, id, accept) } }
+    @discardableResult func cancelFile(_ id: String) -> Bool { live(false) { cloche_door_file_cancel($0, id) } }
+    @discardableResult func wroteFile(_ id: String, upto: Int64) -> Bool { live(false) { cloche_door_file_wrote($0, id, UInt64(max(0, upto))) } }
+    @discardableResult func failFile(_ id: String) -> Bool { live(false) { cloche_door_file_fail($0, id) } }
+
+    /// The bytes a `need` asked for.
+    @discardableResult func pushFile(_ id: String, at: Int64, _ data: Data) -> Bool {
+        live(false) { h in
+            data.withUnsafeBytes { raw in
+                cloche_door_file_push(h, id, UInt64(max(0, at)), raw.bindMemory(to: UInt8.self).baseAddress, raw.count)
+            }
+        }
+    }
+
+    // MARK: Screen share
+
+    /// Starts sharing this member's screen at `width` x `height`, with its sound when `sound`.
+    @discardableResult func shareStart(width: Int, height: Int, sound: Bool) -> Bool {
+        live(false) { h in video.map { cloche_door_share_start(h, $0, UInt32(width), UInt32(height), sound) } ?? false }
+    }
+
+    func shareStop() { live(()) { h in cloche_door_share_stop(h, video) } }
+
+    /// One screen image (NV12) to send while sharing.
+    func screenFrame(
+        y: UnsafePointer<UInt8>, yLength: Int, yStride: Int,
+        uv: UnsafePointer<UInt8>, uvLength: Int, uvStride: Int,
+        width: Int, height: Int, timestampUs: Int64
+    ) {
+        live(()) { _ in
+            guard let video else { return }
+            cloche_video_screen_frame(video, y, yLength, yStride, uv, uvLength, uvStride, UInt32(width), UInt32(height), timestampUs)
+        }
+    }
+
+    /// The samples `screenSound` takes at a time: 10 ms, 16-bit stereo, 48 kHz.
+    static let soundFeed = Int(cloche_screen_sound_feed())
+
+    /// 10 ms of the share's sound.
+    func screenSound(_ samples: [Int16]) {
+        live(()) { _ in
+            guard let video, samples.count == Door.soundFeed else { return }
+            samples.withUnsafeBufferPointer { cloche_video_screen_sound(video, $0.baseAddress, $0.count) }
+        }
+    }
+
     // MARK: Video
 
     /// One camera image (NV12) to send. The planes stay locked until this returns.
@@ -350,6 +420,7 @@ final class Door: @unchecked Sendable {
         tone: SeatTone?,
         onStep: @escaping (Step) -> Void,
         onRoom: @escaping (RoomEvent) -> Void,
+        onFile: @escaping (String, Int64, Data) -> Void = { _, _, _ in },
         onEnd: @escaping (End) -> Void
     ) -> Door {
         let video = call ? cloche_video_new(camera) : nil
@@ -358,15 +429,15 @@ final class Door: @unchecked Sendable {
         if let tone { door.tone(tone) }
         // Said on getting in, and what the call sends: without a call nothing is, so both are off.
         door.devices(camera: call && camera && cameraOn, mic: call && micOn)
-        let listener = Listener(onStep: onStep, onRoom: onRoom)
+        let listener = Listener(onStep: onStep, onRoom: onRoom, onFile: onFile)
         let thread = Thread {
             let context = Unmanaged.passRetained(listener).toOpaque()
             let code: Int32 = door.handle.map { (h: OpaquePointer) -> Int32 in
                 switch (host, call) {
-                case let (origin?, true): return cloche_door_host_call(h, origin, name, context, stepCallback, roomCallback, video, quiet)
-                case let (origin?, false): return cloche_door_host(h, origin, name, context, stepCallback, roomCallback)
-                case (nil, true): return cloche_door_enter_call(h, link, name, context, stepCallback, roomCallback, video, quiet)
-                case (nil, false): return cloche_door_enter(h, link, name, context, stepCallback, roomCallback)
+                case let (origin?, true): return cloche_door_host_call(h, origin, name, context, stepCallback, roomCallback, fileCallback, video, quiet)
+                case let (origin?, false): return cloche_door_host(h, origin, name, context, stepCallback, roomCallback, fileCallback)
+                case (nil, true): return cloche_door_enter_call(h, link, name, context, stepCallback, roomCallback, fileCallback, video, quiet)
+                case (nil, false): return cloche_door_enter(h, link, name, context, stepCallback, roomCallback, fileCallback)
                 }
             } ?? End.internal.rawValue
             Unmanaged<Listener>.fromOpaque(context).release()

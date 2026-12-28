@@ -62,6 +62,8 @@ struct ChatLine: Identifiable, Equatable {
     let body: String
     let ts: Double?
     var note: String? = nil
+    /// A file card's key, for a line that is a file offer.
+    var card: String? = nil
     var id: String { key }
 }
 
@@ -234,6 +236,22 @@ final class CallModel: ObservableObject {
     }
 
     let camera = Camera()
+    /// The files of the visit: their cards and how file sharing stands.
+    let files = FileShare(door: { nil })
+    /// The room floating in picture-in-picture.
+    let floating = Floating()
+    /// How this member lays out the room. Kept for the visit only.
+    @Published var layout = RoomLayout()
+    /// The host's Screen Capture Deterrence, while in a room that asks for it.
+    @Published private(set) var captureAsked = false
+    /// This member's own screen share, and why it last stopped or failed.
+    @Published private(set) var myShare: MyShare?
+    /// Keep the room off screenshots and recordings, on this iPhone (Android's secure window).
+    @Published var secure: Bool { didSet { defaults.set(secure, forKey: Keys.secure) } }
+    /// Hosting: the room about to open starts with Screen Capture Deterrence on, as the last did.
+    private var openingCapture = false
+    /// The thread this member's offer being made goes to.
+    private var offeringIn = roomThread
     private(set) var door: Door?
     private var sends = (mic: false, camera: false)
     private var chatOpen = false
@@ -250,6 +268,7 @@ final class CallModel: ObservableObject {
         static let look = "look", walked = "walked", tone = "seat_tone"
         static let joinCamera = "join_camera", joinMic = "join_mic", quiet = "quiet"
         static let rememberName = "remember_name", name = "name"
+        static let secure = "secure", captureDeterrence = "capture_deterrence"
     }
 
     init(defaults: UserDefaults = .standard, selfCheck: Bool = Engine.selfCheck()) {
@@ -267,6 +286,13 @@ final class CallModel: ObservableObject {
             quiet: defaults.object(forKey: Keys.quiet) as? Bool ?? true
         )
         setup = joinDefaults
+        secure = defaults.object(forKey: Keys.secure) as? Bool ?? true
+        files.door = { [weak self] in self?.door }
+        floating.door = { [weak self] in self?.door }
+        floating.pick = { [weak self] in self?.floatingMember() }
+        files.news = { [weak self] in self?.flash($0) }
+        files.nameOf = { [weak self] id in self?.people.first { $0.id == id }.map(shownName) ?? guestWord }
+        files.onCard = { [weak self] key, from, direct in self?.fileLine(key, from: from, direct: direct) }
     }
 
     // MARK: Preferences
@@ -385,7 +411,10 @@ final class CallModel: ObservableObject {
         self.roomName = host ? Engine.cleanRoomName(roomName) : Engine.roomName(link)
         if call { CallAudio.begin() }
         returnedToDoor = false
+        openingCapture = host && defaults.bool(forKey: Keys.captureDeterrence)
         let setup = self.setup
+        let files = self.files
+        let held = HeldDoor()
         let door = Door.open(
             link: link, name: name, call: call, camera: sendsCamera,
             cameraOn: setup.camera, micOn: setup.mic, quiet: setup.quiet,
@@ -410,6 +439,7 @@ final class CallModel: ObservableObject {
                 }
             },
             onRoom: { [weak self] event in Task { @MainActor in self?.onRoom(event) } },
+            onFile: { id, at, data in files.chunk(id, at: at, data, door: held.door) },
             onEnd: { [weak self] end in
                 Task { @MainActor in
                     guard let self else { return }
@@ -429,6 +459,7 @@ final class CallModel: ObservableObject {
             }
         )
         self.door = door
+        held.door = door
         if previewOff { door.peepholePreview(false) }
         sendCamera(sendsCamera)
     }
@@ -494,6 +525,11 @@ final class CallModel: ObservableObject {
         away = false
         tiles = []
         hearing = false
+        layout = RoomLayout()
+        floating.detach()
+        captureAsked = false
+        myShare = nil
+        files.forget()
     }
 
     private func onRoom(_ e: RoomEvent) {
@@ -502,9 +538,21 @@ final class CallModel: ObservableObject {
             let was = people
             people = p
             alertPeople(was: was)
+            let here = Set(p.map(\.id))
+            if layout.pins.contains(where: { !here.contains($0) }) || !layout.hidden.isSubset(of: here) {
+                layout.pins = layout.pins.filter(here.contains)
+                layout.hidden = layout.hidden.intersection(here)
+            }
         case .speakers(let active, let recent): speakers = (active, recent)
-        case .sharing(let ids): sharing = ids
-        case .mine: break
+        case .sharing(let ids):
+            sharing = ids
+            if ids.isEmpty {
+                layout.shareView = true
+                layout.shareChoice = nil
+            }
+        case .mine(let m): myShare = m
+        case .file(let f): files.on(f)
+        case .capture(let on): captureAsked = on
         case .reaction(let from, let emoji): float(from, emoji)
         case let .message(key, from, fromName, claimedName, fromHost, direct, body, ts):
             let thread = direct ? from : roomThread
@@ -519,11 +567,14 @@ final class CallModel: ObservableObject {
             let was = room
             room = state
             if state.covered && !was.covered { uncovered = false }
+            if openingCapture, state.paid, door?.captureDeterrence(true) == true { openingCapture = false }
             alertPeople(was: people)
             hearRoom()
         case .roomCode(_, let code): roomCode = code
         case .verifyAsk: codeAsk = .byHost
-        case .line(let up): lineDown = !up
+        case .line(let up):
+            lineDown = !up
+            if !up { files.lose() }
         case .invite(let link):
             if case .live(let l) = link { invite = .live(Engine.withRoomName(l, roomName)) } else { invite = link }
         case .knocks(let w): knocks = w
@@ -681,8 +732,80 @@ final class CallModel: ObservableObject {
         camera.use(front: setup.front)
     }
 
+    // MARK: Layout
+
+    func setView(_ view: RoomView) {
+        layout.view = view
+        layout.shareView = layout.shareView && sharing.isEmpty
+    }
+
+    func showShares() { layout.shareView = true }
+    func setPresentation(_ p: Presentation) { layout.presentation = p }
+    func toggleSwap() { layout.swap.toggle() }
+    func chooseShare(_ choice: String) { layout.shareChoice = choice }
+    func setOrder(_ order: GalleryOrder) { layout.order = order }
+    func pin(_ id: String) { layout.pins = Layout.pin(layout.pins, id) }
+    func toggleHidden(_ id: String) {
+        if layout.hidden.contains(id) { layout.hidden.remove(id) } else { layout.hidden.insert(id) }
+    }
+    func toggleHideSelf() { layout.hideSelf.toggle() }
+    func toggleHideAudioOnly() { layout.hideAudioOnly.toggle() }
+
+    /// Who floats in picture-in-picture: a share first, else the stage's first person.
+    private func floatingMember() -> String? {
+        if let s = Layout.screens(sharing, choice: layout.shareChoice).first { return s + shareSuffix }
+        let ids = people.filter { !$0.you && !layout.hidden.contains($0.id) }.map(\.id)
+        let lead = Layout.featured(spotlight: room.spotlight, pins: layout.pins, ids: ids)
+        return Layout.stage(ids: ids, others: ids, pins: lead, active: speakers.active, recent: speakers.recent, multi: false).first
+    }
+
+    // MARK: Capture and files
+
+    /// Host: Screen Capture Deterrence; the choice opens the next hosted room the same way.
+    func setCaptureDeterrence(_ on: Bool) {
+        defaults.set(on, forKey: Keys.captureDeterrence)
+        door?.captureDeterrence(on)
+    }
+
+    /// Host: file sharing on or off. The room's word moves the switch.
+    func setFileShare(_ on: Bool) { door?.fileShare(on) }
+
+    /// The files picked to send, offered in the thread on screen.
+    func offer(_ urls: [URL]) {
+        guard let door, files.canSend else { return }
+        let thread = activeThread
+        offeringIn = thread
+        if urls.count > dropMax {
+            files.refused(fileProblem(.tooMany, max: 0))
+            return
+        }
+        var picked: [Picked] = []
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap({ $0 }) else {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                picked.forEach { $0.url.stopAccessingSecurityScopedResource() }
+                files.refused(fileProblem(.failed, max: 0))
+                return
+            }
+            picked.append(Picked(name: url.lastPathComponent, size: Int64(size), url: url))
+        }
+        let ids = door.offerFiles(picked.map { ($0.name, $0.size) }, to: thread == roomThread ? nil : thread)
+        files.sending(picked, ids: ids, thread: thread)
+    }
+
+    /// A card's place in the chat: `from` is its sender's id, empty for this member's own.
+    private func fileLine(_ key: String, from: String, direct: Bool) {
+        let mine = from.isEmpty
+        let thread = mine ? offeringIn : direct ? from : roomThread
+        if thread != roomThread { open(thread) }
+        let shown = files.cards[key]?.from
+        chat.append(ChatLine(key: "file:\(key)", thread: thread, mine: mine, name: shown, claimedName: nil,
+                             fromHost: !mine && from == room.host, body: "", ts: Date().timeIntervalSince1970 * 1000, card: key))
+        if !mine && (!chatOpen || activeThread != thread) { unread[thread, default: 0] += 1 }
+    }
+
     #if DEBUG
-    /// A room as Sunday supper has it, for CI's screenshots: no engine, no network.
     /// A room to photograph in CI: `duo` is you and Ada, `table` four of you; `knock` puts Mo at
     /// the door, `chat` a few lines in the chat.
     func demoRoom(_ kind: String = "table") {
@@ -716,7 +839,18 @@ final class CallModel: ObservableObject {
         invite = .live("https://getcloche.app/r/demo#demo")
         roomCode = "41902 77315 06284 59937"
         hearing = true
+        if kind.contains("gallery") { layout.view = .gallery }
+        if kind.contains("speaker") { layout.view = .speaker }
+        if kind.contains("files") {
+            files.on(.room(block: nil, on: true, canSet: true))
+            files.on(.offer(id: "f1", from: "ada", fromName: "Ada", direct: false, name: "soup recipe.pdf", size: 2_400_000, drop: nil))
+        }
         screen = .inRoom(sound: true, camera: true)
     }
     #endif
+}
+
+/// The door a walk's file callback writes to, set once the door is open.
+final class HeldDoor: @unchecked Sendable {
+    weak var door: Door?
 }

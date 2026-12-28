@@ -194,3 +194,106 @@ final class EngineTests: XCTestCase {
         wait(for: [ended], timeout: 10)
     }
 }
+
+/// Android's LayoutTest, for the same rules.
+final class LayoutTests: XCTestCase {
+    private let room = [
+        Seat(id: "me", name: "Me", you: true, video: true),
+        Seat(id: "ada", name: "Ada", you: false, video: false),
+        Seat(id: "bo", name: "bo", you: false, video: true),
+        Seat(id: "cy", name: "Cy", you: false, video: true),
+    ]
+
+    private func ids(_ s: [Seat]) -> [String] { s.map(\.id) }
+
+    func testTheGalleryPutsPinsThenTheSpeakerThenPicturesFirst() {
+        XCTAssertEqual(ids(Layout.ordered(room, pins: [], active: nil, order: .activeSpeaker)), ["me", "bo", "cy", "ada"])
+        XCTAssertEqual(ids(Layout.ordered(room, pins: [], active: "ada", order: .activeSpeaker)), ["ada", "me", "bo", "cy"])
+        XCTAssertEqual(ids(Layout.ordered(room, pins: ["cy"], active: "ada", order: .activeSpeaker)), ["cy", "ada", "me", "bo"])
+    }
+
+    func testAlphabeticalIgnoresCaseAndTheSpeakerButKeepsPinsFirst() {
+        XCTAssertEqual(ids(Layout.ordered(room, pins: [], active: "cy", order: .alphabetical)), ["ada", "bo", "cy", "me"])
+        XCTAssertEqual(ids(Layout.ordered(room, pins: ["me"], active: nil, order: .alphabetical)), ["me", "ada", "bo", "cy"])
+    }
+
+    func testHidingSelfOrAudioOnlyDropsThem() {
+        XCTAssertEqual(ids(Layout.shown(room, hideSelf: true, hideAudioOnly: false)), ["ada", "bo", "cy"])
+        XCTAssertEqual(ids(Layout.shown(room, hideSelf: false, hideAudioOnly: true)), ["me", "bo", "cy"])
+    }
+
+    func testPinsToggleAndStopAtTheCap() {
+        XCTAssertEqual(Layout.pin([], "a"), ["a"])
+        XCTAssertEqual(Layout.pin(["a"], "a"), [])
+        let full = (0..<Layout.multiPinMax).map(String.init)
+        XCTAssertEqual(Layout.pin(full, "extra"), full)
+    }
+
+    func testTheStageIsThePinsElseTheSpeakerElseTheFirstOther() {
+        let shown = ["me", "ada", "bo", "cy"], others = ["ada", "bo", "cy"]
+        XCTAssertEqual(Layout.stage(ids: shown, others: others, pins: ["cy", "ada"], active: "bo", recent: [], multi: false), ["cy", "ada"])
+        XCTAssertEqual(Layout.stage(ids: shown, others: others, pins: [], active: "bo", recent: [], multi: false), ["bo"])
+        XCTAssertEqual(Layout.stage(ids: shown, others: others, pins: [], active: nil, recent: [], multi: false), ["ada"])
+        XCTAssertEqual(Layout.stage(ids: ["me", "ada"], others: others, pins: ["cy"], active: "bo", recent: [], multi: false), ["ada"])
+        XCTAssertEqual(Layout.stage(ids: ["me"], others: [], pins: [], active: nil, recent: [], multi: false), [])
+    }
+
+    func testTheMultiSpeakerStageIsTheRecentSpeakersFilledToTwo() {
+        let shown = ["me", "ada", "bo", "cy", "di", "ed"], others = Array(shown.dropFirst())
+        XCTAssertEqual(Layout.stage(ids: shown, others: others, pins: [], active: nil, recent: [], multi: true), ["ada", "bo"])
+        XCTAssertEqual(Layout.stage(ids: shown, others: others, pins: [], active: "cy", recent: ["cy"], multi: true), ["cy", "ada"])
+        XCTAssertEqual(Layout.stage(ids: shown, others: others, pins: [], active: "ed", recent: ["ed", "di", "cy", "bo", "ada"], multi: true), ["ed", "di", "cy", "bo"])
+    }
+
+    func testTheGridPicksTheLargestUprightTiles() {
+        XCTAssertEqual(Layout.columns(1, width: 360, height: 480, gap: 8), 1)
+        XCTAssertEqual(Layout.columns(2, width: 360, height: 960, gap: 8), 1)
+        XCTAssertEqual(Layout.columns(4, width: 360, height: 480, gap: 8), 2)
+        XCTAssertEqual(Layout.columns(9, width: 360, height: 480, gap: 8), 3)
+    }
+
+    func testDynamicRowsAreBalancedAndCoverEveryone() {
+        XCTAssertEqual(Layout.rows(0, width: 360, height: 480), [])
+        XCTAssertEqual(Layout.rows(1, width: 360, height: 480), [1])
+        XCTAssertEqual(Layout.rows(5, width: 360, height: 480), [3, 2])
+        for n in 1...12 { XCTAssertEqual(Layout.rows(n, width: 360, height: 480).reduce(0, +), n) }
+    }
+
+    func testTheStageShowsTheChosenShareOrBoth() {
+        XCTAssertEqual(Layout.screens([], choice: nil), [])
+        XCTAssertEqual(Layout.screens(["ada", "bo"], choice: nil), ["ada"])
+        XCTAssertEqual(Layout.screens(["ada", "bo"], choice: "bo"), ["bo"])
+        XCTAssertEqual(Layout.screens(["ada", "bo"], choice: RoomLayout.both), ["ada", "bo"])
+        XCTAssertEqual(Layout.screens(["ada"], choice: "bo"), ["ada"])
+        XCTAssertEqual(Layout.screens(["ada"], choice: RoomLayout.both), ["ada"])
+    }
+}
+
+/// The file lines and words, as Android reads and says them.
+final class FileTests: XCTestCase {
+    private let f = RoomEvent.field
+
+    func testAnOfferLineReads() {
+        let line = ["file", "offer", "abc", "ada", "Ada", "0", "notes.pdf", "2048", "", "0", "1"].joined(separator: f)
+        XCTAssertEqual(RoomEvent.parse(line), .file(.offer(id: "abc", from: "ada", fromName: "Ada", direct: false, name: "notes.pdf", size: 2048, drop: nil)))
+    }
+
+    func testTheRoomLineAndCaptureRead() {
+        XCTAssertEqual(RoomEvent.parse(["file", "room", "off", "0", "1"].joined(separator: f)), .file(.room(block: .off, on: false, canSet: true)))
+        XCTAssertEqual(RoomEvent.parse(["capture", "1"].joined(separator: f)), .capture(true))
+        XCTAssertNil(RoomEvent.parse(["file", "offer", "abc"].joined(separator: f)))
+    }
+
+    func testSizesReadAsTheCapsSayThem() {
+        XCTAssertEqual(sizeWords(1), "1 byte")
+        XCTAssertEqual(sizeWords(2048), "2 KB")
+        XCTAssertEqual(sizeWords(25 << 20), "25 MB")
+        XCTAssertEqual(sizeWords(1_572_864), "1.5 MB")
+    }
+
+    func testSafeNamesAreOnePlainFile() {
+        XCTAssertEqual(SafeName.of("../../etc/passwd"), "_.._etc_passwd")
+        XCTAssertEqual(SafeName.of("  .hidden "), "hidden")
+        XCTAssertEqual(SafeName.of(""), "file")
+    }
+}

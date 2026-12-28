@@ -16,10 +16,10 @@ use cloche_rtc::libwebrtc::video_frame::{
     BoxVideoFrame, I420Buffer, VideoFormatType, VideoFrame, VideoRotation,
 };
 use cloche_rtc::libwebrtc::video_source::native::NativeVideoSource;
-use cloche_rtc::Audio;
-use cloche_session::{CallVideo, Door};
+use cloche_rtc::{Audio, ShareSound};
+use cloche_session::{CallVideo, Door, Screen};
 
-use crate::{give, guard, text, walk, RoomFn, StepFn};
+use crate::{give, guard, text, walk, FileFn, RoomFn, StepFn};
 
 /// The camera's frames are sent at this size (AVCaptureSession's vga640x480).
 const CAMERA_WIDTH: u32 = 640;
@@ -45,9 +45,12 @@ struct Picture {
     seq: u64,
 }
 
-/// One call's video: the camera's source and the room's tiles.
+/// One call's video: the camera's source, this member's screen (and its
+/// sound) while it shares, and the room's tiles.
 pub struct Video {
     camera: Option<NativeVideoSource>,
+    screen: Mutex<Option<NativeVideoSource>>,
+    sound: Mutex<Option<ShareSound>>,
     tiles: Mutex<HashMap<String, Tile>>,
     shown: Mutex<HashSet<String>>,
     pictures: Mutex<HashMap<String, Picture>>,
@@ -138,6 +141,8 @@ pub extern "C" fn cloche_video_new(camera: bool) -> *const Video {
         };
         Arc::into_raw(Arc::new(Video {
             camera,
+            screen: Mutex::default(),
+            sound: Mutex::default(),
             tiles: Mutex::default(),
             shown: Mutex::default(),
             pictures: Mutex::default(),
@@ -227,6 +232,182 @@ pub unsafe extern "C" fn cloche_video_camera_frame(
         let mut frame = VideoFrame::new(rotation(degrees), buffer);
         frame.timestamp_us = timestamp_us;
         camera.capture_frame(&frame);
+    })
+}
+
+/// An NV12 image as I420: `y_len` bytes of luma rows `y_stride` apart, then
+/// `uv_len` bytes of interleaved Cb Cr rows `uv_stride` apart. None when a
+/// plane is too short for its strides.
+///
+/// # Safety
+/// The planes point at as many readable bytes as their lengths say.
+#[allow(clippy::too_many_arguments)]
+unsafe fn nv12(
+    y: *const u8,
+    y_len: usize,
+    y_stride: usize,
+    uv: *const u8,
+    uv_len: usize,
+    uv_stride: usize,
+    width: u32,
+    height: u32,
+) -> Option<I420Buffer> {
+    if y.is_null() || uv.is_null() || uv_len < 2 || width == 0 || height == 0 {
+        return None;
+    }
+    let y = std::slice::from_raw_parts(y, y_len);
+    let uv = std::slice::from_raw_parts(uv, uv_len);
+    let chroma = Chroma {
+        u: uv,
+        v: &uv[1..],
+        stride: uv_stride,
+        pixel_stride: 2,
+    };
+    let mut buffer = I420Buffer::new(width, height);
+    let (sy, su, sv) = buffer.strides();
+    let (dy, du, dv) = buffer.data_mut();
+    let dst = [
+        Plane::new(dy, sy as usize),
+        Plane::new(du, su as usize),
+        Plane::new(dv, sv as usize),
+    ];
+    copy_to_i420(
+        Plane::new(y, y_stride),
+        chroma,
+        width as usize,
+        height as usize,
+        dst,
+    )
+    .then_some(buffer)
+}
+
+/// Shares this member's screen, `width` x `height`, with the room: frames
+/// then come through `cloche_video_screen_frame`, and with `sound`, the
+/// share's sound through `cloche_video_screen_sound`. The outcome arrives as
+/// a `myshare` line. False outside a room's call or for a bad size.
+///
+/// # Safety
+/// `door_handle` and `video_handle` are null or live.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_share_start(
+    door_handle: *const Door,
+    video_handle: *const Video,
+    width: u32,
+    height: u32,
+    sound: bool,
+) -> bool {
+    guard(false, || {
+        let (Some(d), Some(video)) = (crate::door(door_handle), video(video_handle)) else {
+            return false;
+        };
+        if width == 0 || height == 0 {
+            return false;
+        }
+        let Ok(screen) = cloche_rtc::screen_source(width, height) else {
+            return false;
+        };
+        let sound = sound.then(ShareSound::new);
+        if let Ok(mut s) = video.screen.lock() {
+            *s = Some(screen.clone());
+        }
+        if let Ok(mut s) = video.sound.lock() {
+            s.clone_from(&sound);
+        }
+        d.share(Some(Screen {
+            video: screen,
+            sound,
+        }))
+    })
+}
+
+/// Stops sharing this member's screen; later frames and sound are dropped.
+///
+/// # Safety
+/// As `cloche_door_share_start`.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_share_stop(
+    door_handle: *const Door,
+    video_handle: *const Video,
+) {
+    guard((), || {
+        if let Some(video) = video(video_handle) {
+            if let Ok(mut s) = video.screen.lock() {
+                *s = None;
+            }
+            if let Ok(mut s) = video.sound.lock() {
+                *s = None;
+            }
+        }
+        if let Some(d) = crate::door(door_handle) {
+            d.share(None);
+        }
+    })
+}
+
+/// One screen image to send as this member's share, as NV12 planes (what
+/// ReplayKit gives). Ignored while not sharing, or for a short plane.
+///
+/// # Safety
+/// `handle` is null or a live video; the planes stay valid until this returns.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn cloche_video_screen_frame(
+    handle: *const Video,
+    y: *const u8,
+    y_len: usize,
+    y_stride: usize,
+    uv: *const u8,
+    uv_len: usize,
+    uv_stride: usize,
+    width: u32,
+    height: u32,
+    timestamp_us: i64,
+) {
+    guard((), || {
+        let Some(video) = video(handle) else {
+            return;
+        };
+        let Some(screen) = video.screen.lock().ok().and_then(|s| s.clone()) else {
+            return;
+        };
+        let Some(buffer) = nv12(y, y_len, y_stride, uv, uv_len, uv_stride, width, height) else {
+            return;
+        };
+        let mut frame = VideoFrame::new(VideoRotation::VideoRotation0, buffer);
+        frame.timestamp_us = timestamp_us;
+        screen.capture_frame(&frame);
+    })
+}
+
+/// The number of samples `cloche_video_screen_sound` takes at a time: 10 ms of
+/// 16-bit stereo at 48 kHz, left then right.
+#[no_mangle]
+pub extern "C" fn cloche_screen_sound_feed() -> usize {
+    ShareSound::FEED
+}
+
+/// 10 ms of the share's sound (`cloche_screen_sound_feed` samples). Ignored
+/// while not sharing sound, or for another length.
+///
+/// # Safety
+/// `handle` is null or a live video; `samples` points at `len` samples.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_video_screen_sound(
+    handle: *const Video,
+    samples: *const i16,
+    len: usize,
+) {
+    guard((), || {
+        let Some(video) = video(handle) else {
+            return;
+        };
+        let Some(sound) = video.sound.lock().ok().and_then(|s| s.clone()) else {
+            return;
+        };
+        if samples.is_null() || len != ShareSound::FEED {
+            return;
+        }
+        sound.feed(std::slice::from_raw_parts(samples, len));
     })
 }
 
@@ -354,6 +535,7 @@ pub unsafe extern "C" fn cloche_door_enter_call(
     context: *mut c_void,
     on_step: StepFn,
     on_room: RoomFn,
+    on_file: FileFn,
     video_handle: *const Video,
     quiet: bool,
 ) -> i32 {
@@ -365,6 +547,7 @@ pub unsafe extern "C" fn cloche_door_enter_call(
         context,
         on_step,
         on_room,
+        on_file,
         |d, l, n, s| d.enter_call(l, n, Audio::Device { quiet }, video, s),
     )
 }
@@ -383,6 +566,7 @@ pub unsafe extern "C" fn cloche_door_host_call(
     context: *mut c_void,
     on_step: StepFn,
     on_room: RoomFn,
+    on_file: FileFn,
     video_handle: *const Video,
     quiet: bool,
 ) -> i32 {
@@ -394,6 +578,7 @@ pub unsafe extern "C" fn cloche_door_host_call(
         context,
         on_step,
         on_room,
+        on_file,
         |d, o, n, s| d.host_call(o, n, Audio::Device { quiet }, video, s),
     )
 }

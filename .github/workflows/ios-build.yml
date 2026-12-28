@@ -124,6 +124,10 @@ jobs:
           shoot 45-chat room-chat 2.5 dark
           shoot 46-chat-cream room-chat 2.5 light
           shoot 47-who-is-here room-sheet 2.5 dark
+          shoot 48-gallery room-gallery 2.5 dark
+          shoot 49-speaker room-speaker 2.5 dark
+          shoot 51-layout room-layout 2.5 dark
+          shoot 52-file-offer room-files 2.5 dark
           shoot 50-ended ended 2 dark
           xcrun simctl terminate "$UDID" app.getcloche.cloche || true
           ls -la build/screens

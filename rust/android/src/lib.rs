@@ -10,12 +10,13 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
+use cloche_session::files::{fid_from_text, fid_text, FileEvent, FileId, NewFile};
 use cloche_session::{
     room_meta, Answer, Directive, Door, End, Listener, Meta, NotSent, RoomEvent, RoomRules, Rule,
     Step, TokenRefusal,
 };
 use jni::objects::{JByteArray, JClass, JObject, JString, JValue};
-use jni::sys::{jboolean, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jdouble, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use room::FIELD;
 use rustwinui_engine::admission::Decision;
@@ -435,6 +436,32 @@ impl Listener for Kotlin<'_, '_, '_> {
     }
 
     fn room(&mut self, e: RoomEvent) {
+        // A file's bytes cross as bytes, never as text in a line.
+        if let RoomEvent::File(FileEvent::Chunk { fid, at, bytes }) = &e {
+            let listener = self.listener;
+            let told = self
+                .env
+                .with_local_frame(3, |env| -> jni::errors::Result<()> {
+                    let id = env.new_string(fid_text(fid))?;
+                    let data = env.byte_array_from_slice(bytes)?;
+                    env.call_method(
+                        listener,
+                        "onFileChunk",
+                        "(Ljava/lang/String;J[B)V",
+                        &[
+                            JValue::Object(&id),
+                            JValue::Long(jlong::from(*at)),
+                            JValue::Object(&data),
+                        ],
+                    )?;
+                    Ok(())
+                });
+            if told.is_err() {
+                let _ = self.env.exception_clear();
+                self.door.cancel();
+            }
+            return;
+        }
         let Some(line) = room::line(&e) else {
             return;
         };
@@ -617,6 +644,201 @@ pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorSetRules(
             rules: Some(RoomRules { camera, mic }),
             ..Directive::default()
         }))
+    })
+}
+
+/// Host of a paid room: Screen Capture Deterrence on or off
+/// (`Door::set_capture_deterrence`). The room's `capture` line says how it
+/// stands. False when not in the room.
+///
+/// # Safety (Kotlin's side)
+/// `handle` is 0 or a live handle from `doorNew`.
+#[no_mangle]
+pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorCaptureDeterrence(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    on: jboolean,
+) -> jboolean {
+    guard(JNI_FALSE, || {
+        jbool(unsafe { door(handle) }.is_some_and(|d| d.set_capture_deterrence(on == JNI_TRUE)))
+    })
+}
+
+/// Host: file sharing on or off (`Door::set_file_share`). False when not in
+/// the room.
+///
+/// # Safety (Kotlin's side)
+/// `handle` is 0 or a live handle from `doorNew`.
+#[no_mangle]
+pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorFileShare(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    on: jboolean,
+) -> jboolean {
+    guard(JNI_FALSE, || {
+        jbool(unsafe { door(handle) }.is_some_and(|d| d.set_file_share(on == JNI_TRUE)))
+    })
+}
+
+/// Offers files to the room, or to the member `to` alone (empty for the
+/// room). `files` is one `name US size` per file, joined by RS. Their ids in
+/// order, joined by commas; null when not in the room or a row is not so.
+///
+/// # Safety (Kotlin's side)
+/// `handle` is 0 or a live handle from `doorNew`.
+#[no_mangle]
+pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorFileOffer(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    to: JString,
+    files: JString,
+) -> jstring {
+    guard(std::ptr::null_mut(), || {
+        let (Some(d), Some(to), Some(files)) = (
+            unsafe { door(handle) },
+            string(&mut env, &to),
+            string(&mut env, &files),
+        ) else {
+            return std::ptr::null_mut();
+        };
+        let Some(files) = new_files(&files) else {
+            return std::ptr::null_mut();
+        };
+        let Some(ids) = d.offer_files((!to.is_empty()).then_some(to.as_str()), files) else {
+            return std::ptr::null_mut();
+        };
+        let ids: Vec<String> = ids.iter().map(fid_text).collect();
+        env.new_string(ids.join(","))
+            .map_or(std::ptr::null_mut(), JString::into_raw)
+    })
+}
+
+/// `doorFileOffer`'s rows.
+fn new_files(rows: &str) -> Option<Vec<NewFile>> {
+    rows.split(room::PERSON)
+        .map(|row| {
+            let (name, size) = row.split_once(room::FIELD)?;
+            Some(NewFile {
+                name: name.to_owned(),
+                size: size.parse().ok()?,
+                mime: String::new(),
+            })
+        })
+        .collect()
+}
+
+/// What Kotlin asks about the file `id`; false for an id that is none, or
+/// when not in the room.
+///
+/// # Safety (Kotlin's side)
+/// `handle` is 0 or a live handle from `doorNew`.
+unsafe fn on_file(
+    env: &mut JNIEnv,
+    handle: jlong,
+    id: &JString,
+    ask: impl FnOnce(&Door, FileId) -> bool,
+) -> jboolean {
+    let d = unsafe { door(handle) };
+    let fid = string(env, id).and_then(|i| fid_from_text(&i));
+    jbool(d.zip(fid).is_some_and(|(d, fid)| ask(&d, fid)))
+}
+
+/// Accept (`accept`) or decline an offer.
+///
+/// # Safety (Kotlin's side)
+/// `handle` is 0 or a live handle from `doorNew`.
+#[no_mangle]
+pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorFileAnswer(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    id: JString,
+    accept: jboolean,
+) -> jboolean {
+    guard(JNI_FALSE, || unsafe {
+        on_file(&mut env, handle, &id, |d, fid| {
+            if accept == JNI_TRUE {
+                d.accept_file(fid)
+            } else {
+                d.decline_file(fid)
+            }
+        })
+    })
+}
+
+/// Ends a transfer, on either side.
+///
+/// # Safety (Kotlin's side)
+/// `handle` is 0 or a live handle from `doorNew`.
+#[no_mangle]
+pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorFileCancel(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    id: JString,
+) -> jboolean {
+    guard(JNI_FALSE, || unsafe {
+        on_file(&mut env, handle, &id, |d, fid| d.cancel_file(fid))
+    })
+}
+
+/// The bytes a `need` line asked for.
+///
+/// # Safety (Kotlin's side)
+/// `handle` is 0 or a live handle from `doorNew`.
+#[no_mangle]
+pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorFilePush(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    id: JString,
+    at: jlong,
+    bytes: JByteArray,
+) -> jboolean {
+    guard(JNI_FALSE, || {
+        let (Ok(at), Ok(bytes)) = (u32::try_from(at), env.convert_byte_array(&bytes)) else {
+            return JNI_FALSE;
+        };
+        unsafe { on_file(&mut env, handle, &id, |d, fid| d.push_file(fid, at, bytes)) }
+    })
+}
+
+/// Every byte before `upto` is written.
+///
+/// # Safety (Kotlin's side)
+/// `handle` is 0 or a live handle from `doorNew`.
+#[no_mangle]
+pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorFileWrote(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    id: JString,
+    upto: jlong,
+) -> jboolean {
+    guard(JNI_FALSE, || {
+        let Ok(upto) = u32::try_from(upto) else {
+            return JNI_FALSE;
+        };
+        unsafe { on_file(&mut env, handle, &id, |d, fid| d.wrote_file(fid, upto)) }
+    })
+}
+
+/// The shell could not read or write the file.
+///
+/// # Safety (Kotlin's side)
+/// `handle` is 0 or a live handle from `doorNew`.
+#[no_mangle]
+pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorFileFail(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    id: JString,
+) -> jboolean {
+    guard(JNI_FALSE, || unsafe {
+        on_file(&mut env, handle, &id, |d, fid| d.fail_file(fid))
     })
 }
 
@@ -849,6 +1071,52 @@ pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorFramesOpened(
     })
 }
 
+/// This member's own voice level in the running call, 0 to 1, as sent
+/// (`Door::mic_level`); -1 outside a call or before the first readings.
+///
+/// # Safety (Kotlin's side)
+/// `handle` is 0 or a live handle from `doorNew`.
+#[no_mangle]
+pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorMicLevel(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jdouble {
+    guard(-1.0, || {
+        unsafe { door(handle) }
+            .and_then(|d| d.mic_level())
+            .unwrap_or(-1.0)
+    })
+}
+
+/// Each heard member's voice level in the running call (`Door::levels`), as
+/// [`levels_line`]; '' outside a call.
+///
+/// # Safety (Kotlin's side)
+/// `handle` is 0 or a live handle from `doorNew`.
+#[no_mangle]
+pub extern "system" fn Java_app_getcloche_cloche_engine_Native_doorLevels(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jstring {
+    let line = guard(String::new(), || {
+        unsafe { door(handle) }.map_or_else(String::new, |d| levels_line(&d.levels()))
+    });
+    env.new_string(line)
+        .map_or(std::ptr::null_mut(), |s| s.into_raw())
+}
+
+/// `member FIELD level` for each member, joined by `PERSON`; the level is
+/// written with three decimals.
+fn levels_line(levels: &[(String, f64)]) -> String {
+    levels
+        .iter()
+        .map(|(m, l)| format!("{m}{FIELD}{:.3}", l.clamp(0.0, 1.0)))
+        .collect::<Vec<_>>()
+        .join(&room::PERSON.to_string())
+}
+
 /// # Safety (Kotlin's side)
 /// `handle` is 0 or a live handle from `doorNew`, passed here once.
 #[no_mangle]
@@ -915,6 +1183,16 @@ mod tests {
         let mut codes: Vec<jint> = steps.iter().map(|s| step_code(*s)).collect();
         codes.dedup();
         assert_eq!(codes, [0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn levels_line_joins_members_and_clamps() {
+        let line = levels_line(&[("ana".into(), 0.5), ("bo".into(), 1.7)]);
+        assert_eq!(
+            line,
+            format!("ana{FIELD}0.500{}bo{FIELD}1.000", room::PERSON)
+        );
+        assert_eq!(levels_line(&[]), "");
     }
 
     #[test]

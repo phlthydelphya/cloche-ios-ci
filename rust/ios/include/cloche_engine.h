@@ -14,6 +14,8 @@ typedef struct ClocheVideo ClocheVideo;
  * for the call). */
 typedef void (*ClocheStepFn)(void *context, int32_t step);
 typedef void (*ClocheRoomFn)(void *context, const char *line);
+/* A file's bytes: its id, where they start in the file, and the bytes (valid only for the call). */
+typedef void (*ClocheFileFn)(void *context, const char *fid, uint64_t at, const uint8_t *bytes, size_t len);
 
 /* Crypto known answers, an MLS group of one, and the session layer. */
 bool cloche_self_check(void);
@@ -38,15 +40,17 @@ void cloche_door_cancel(const ClocheDoor *door);
 
 /* Each blocks until the walk ends and returns its end code. */
 int32_t cloche_door_enter(const ClocheDoor *door, const char *link, const char *name,
-                          void *context, ClocheStepFn on_step, ClocheRoomFn on_room);
+                          void *context, ClocheStepFn on_step, ClocheRoomFn on_room,
+                          ClocheFileFn on_file);
 int32_t cloche_door_host(const ClocheDoor *door, const char *origin, const char *name,
-                         void *context, ClocheStepFn on_step, ClocheRoomFn on_room);
+                         void *context, ClocheStepFn on_step, ClocheRoomFn on_room,
+                          ClocheFileFn on_file);
 int32_t cloche_door_enter_call(const ClocheDoor *door, const char *link, const char *name,
                                void *context, ClocheStepFn on_step, ClocheRoomFn on_room,
-                               const ClocheVideo *video, bool quiet);
+                               ClocheFileFn on_file, const ClocheVideo *video, bool quiet);
 int32_t cloche_door_host_call(const ClocheDoor *door, const char *origin, const char *name,
                               void *context, ClocheStepFn on_step, ClocheRoomFn on_room,
-                              const ClocheVideo *video, bool quiet);
+                              ClocheFileFn on_file, const ClocheVideo *video, bool quiet);
 
 void cloche_door_beta_pass(const ClocheDoor *door, const char *pass);
 /* 0 Let in, 1 Not now, 2 Not today. */
@@ -79,6 +83,18 @@ double cloche_door_mic_level(const ClocheDoor *door);
 /* Lines "<id> <level>". */
 char *cloche_door_levels(const ClocheDoor *door);
 
+/* Host: Screen Capture Deterrence and file sharing for the room. */
+bool cloche_door_capture_deterrence(const ClocheDoor *door, bool on);
+bool cloche_door_file_share(const ClocheDoor *door, bool on);
+/* `files`: "name US size" rows joined by RS; `to` empty for the room. Ids joined by commas, or null. */
+char *cloche_door_file_offer(const ClocheDoor *door, const char *to, const char *files);
+bool cloche_door_file_answer(const ClocheDoor *door, const char *fid, bool accept);
+bool cloche_door_file_cancel(const ClocheDoor *door, const char *fid);
+bool cloche_door_file_push(const ClocheDoor *door, const char *fid, uint64_t at,
+                           const uint8_t *bytes, size_t len);
+bool cloche_door_file_wrote(const ClocheDoor *door, const char *fid, uint64_t upto);
+bool cloche_door_file_fail(const ClocheDoor *door, const char *fid);
+
 /* Null on failure. */
 const ClocheVideo *cloche_video_new(bool camera);
 void cloche_video_free(const ClocheVideo *video);
@@ -89,6 +105,17 @@ void cloche_video_camera_frame(const ClocheVideo *video, const uint8_t *y, size_
                                int32_t degrees, int64_t timestamp_us);
 /* Lines "<id> <frames> <width> <height>". */
 char *cloche_video_tiles(const ClocheVideo *video);
+/* This member's screen share: frames as NV12 planes, sound as cloche_screen_sound_feed()
+ * 16-bit stereo 48 kHz samples. */
+bool cloche_door_share_start(const ClocheDoor *door, const ClocheVideo *video, uint32_t width,
+                             uint32_t height, bool sound);
+void cloche_door_share_stop(const ClocheDoor *door, const ClocheVideo *video);
+void cloche_video_screen_frame(const ClocheVideo *video, const uint8_t *y, size_t y_len,
+                               size_t y_stride, const uint8_t *uv, size_t uv_len,
+                               size_t uv_stride, uint32_t width, uint32_t height,
+                               int64_t timestamp_us);
+size_t cloche_screen_sound_feed(void);
+void cloche_video_screen_sound(const ClocheVideo *video, const int16_t *samples, size_t len);
 void cloche_video_show(const ClocheVideo *video, const char *member, bool shown);
 /* The newest frame after `seen`, BGRA with rows width * 4 apart: the bytes it
  * needs (0 for none newer), copied into `out` when `cap` is enough. */

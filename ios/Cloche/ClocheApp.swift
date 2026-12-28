@@ -152,9 +152,10 @@ enum DemoState {
         case "ready": model.toHostRoom(model.hostServer)
         case "knock": model.screen = .greenRoom(link: "https://getcloche.app/r/demo#demo", host: false)
         case "ended": model.screen = .ended(.left, link: model.hostServer, host: true)
-        case "room", "room-sheet", "room-duo", "room-knock", "room-more", "room-chat":
+        case "room", "room-sheet", "room-duo", "room-knock", "room-more", "room-chat", "room-gallery", "room-speaker", "room-layout", "room-files":
             #if DEBUG
-            let kinds = ["room": "table", "room-sheet": "table knock", "room-duo": "duo", "room-knock": "duo knock", "room-more": "duo", "room-chat": "duo chat"]
+            let kinds = ["room": "table", "room-sheet": "table knock", "room-duo": "duo", "room-knock": "duo knock", "room-more": "duo", "room-chat": "duo chat",
+                         "room-gallery": "table gallery", "room-speaker": "table speaker", "room-layout": "table", "room-files": "duo chat files"]
             model.demoRoom(kinds[s.name] ?? "table")
             #endif
         default: break

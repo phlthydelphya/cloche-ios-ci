@@ -1,4 +1,5 @@
 import CoreImage.CIFilterBuiltins
+import UniformTypeIdentifiers
 import SwiftUI
 import UIKit
 
@@ -11,6 +12,7 @@ extension RoomTab {
         case .people: return ("who’s ", "here.")
         case .chat: return ("side ", "talk.")
         case .room: return ("house ", "rules.")
+        case .layout: return ("your ", "view.")
         }
     }
 }
@@ -41,8 +43,9 @@ struct RoomSheet: View {
                     model.startDirect(id)
                     tab = .chat
                 }
-                case .chat: ChatPage(model: model)
-                case .room: RoomPage(model: model, hosting: hosting)
+                case .chat: ChatPage(model: model, files: model.files)
+                case .room: RoomPage(model: model, files: model.files, hosting: hosting)
+                case .layout: LayoutPage(model: model)
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -98,6 +101,9 @@ struct MoreSheet: View {
                 go(.page(.people))
             },
         ]
+        t.append(Tile(label: "layout", symbol: "rectangle.3.group.fill", bg: Cl.honey, fg: c, accent: Cl.burntTangerine, tone: Color(hex: 0xE2C27F), art: .disc, lit: false) {
+            go(.page(.layout))
+        })
         if hosting {
             t.append(Tile(label: "bring someone", symbol: "person.badge.plus", bg: Cl.avocado, fg: w, accent: Cl.limoncello, tone: Color(hex: 0x5A6B33), art: .stripes, lit: false) {
                 go(.page(.invite))
@@ -255,6 +261,20 @@ private struct YouPage: View {
                         Image(systemName: "eye.slash")
                     }
                 }
+                if model.captureAsked {
+                    Toggle(isOn: .constant(true)) {
+                        SheetRow(title: "Keep the room off screenshots", detail: "Required by the host for this room.") { EmptyView() }
+                    }
+                    .disabled(true)
+                } else {
+                    Toggle(isOn: $model.secure) {
+                        SheetRow(title: "Keep the room off screenshots", detail: "Screenshots and screen recordings show the room blank while this is on.") { EmptyView() }
+                    }
+                }
+            }
+            .roomRow()
+            Section("Your sound") {
+                SoundRow()
             }
             .roomRow()
             Section("Your seat") {
@@ -478,7 +498,9 @@ private struct PeoplePage: View {
 /// The chat: everyone, or one person, then what was said and the field to say more.
 private struct ChatPage: View {
     @ObservedObject var model: CallModel
+    @ObservedObject var files: FileShare
     @State private var draft = ""
+    @State private var attaching = false
     @FocusState private var typing: Bool
 
     private var names: [String: String] { Dictionary(model.people.map { ($0.id, shownName($0)) }, uniquingKeysWith: { a, _ in a }) }
@@ -504,7 +526,16 @@ private struct ChatPage: View {
                             Text(model.activeThread == roomThread ? "Say hello. Messages stay in the room, and go with it." : "Only you and \(names[model.activeThread] ?? guestWord) see these.")
                                 .font(.cl(.subheadline)).foregroundStyle(Cl.inkSoft).padding(.top, 24).frame(maxWidth: .infinity)
                         }
-                        ForEach(lines) { line in bubble(line).id(line.key) }
+                        ForEach(lines) { line in
+                            Group {
+                                if let key = line.card, let card = files.cards[key] {
+                                    FileCardView(card: card, files: files)
+                                } else {
+                                    bubble(line)
+                                }
+                            }
+                            .id(line.key)
+                        }
                     }
                     .padding(16)
                 }
@@ -513,6 +544,9 @@ private struct ChatPage: View {
                 }
             }
             HStack(spacing: 10) {
+                if files.canSend && !chatOff {
+                    RoundButton(symbol: "plus", label: "Attach a file", size: 52) { attaching = true }
+                }
                 TextField("", text: $draft, prompt: Text(model.activeThread == roomThread ? "spill it" : "spill it to \(names[model.activeThread]?.lowercased() ?? "them")").foregroundColor(Cl.inkSoft), axis: .vertical)
                     .font(.board(17, .bold))
                     .lineLimit(1...4)
@@ -535,6 +569,14 @@ private struct ChatPage: View {
             .padding(.vertical, 12)
             if chatOff {
                 Text("The host turned off chat for guests.").font(.cl(.footnote)).foregroundStyle(Cl.inkSoft).padding(.bottom, 8)
+            }
+        }
+        .fileImporter(isPresented: $attaching, allowedContentTypes: [.item], allowsMultipleSelection: model.room.paid) { result in
+            if case .success(let urls) = result, !urls.isEmpty { model.offer(urls) }
+        }
+        .sheet(isPresented: Binding(get: { files.ready != nil }, set: { if !$0, let r = files.ready { files.saved(r.id, false) } })) {
+            if let r = files.ready {
+                ShareSheet(items: [r.url]) { done in files.saved(r.id, done) }
             }
         }
     }
@@ -588,6 +630,7 @@ private struct ChatPage: View {
 /// The host's and co-hosts' room tools: who gets in, what guests can do, cameras and mics, the pause.
 private struct RoomPage: View {
     @ObservedObject var model: CallModel
+    @ObservedObject var files: FileShare
     let hosting: Bool
     @State private var ending = false
 
@@ -629,6 +672,34 @@ private struct RoomPage: View {
                 Text("Guests’ own apps apply these rules, at the door and in the room. You and your co-hosts aren’t bound by them.").foregroundStyle(Cl.inkSoft)
             }
             .roomRow()
+            if let fileRoom = files.room {
+                Section {
+                    Toggle(isOn: Binding(get: { fileRoom.on }, set: { model.setFileShare($0) })) {
+                        SheetRow(title: "File sharing", detail: fileWords(fileRoom.block)) { EmptyView() }
+                    }
+                    .disabled(!fileRoom.canSet)
+                } header: {
+                    Text("Files")
+                }
+                .roomRow()
+            }
+            if hosting {
+                Section {
+                    Toggle(isOn: Binding(get: { model.room.paid && model.captureAsked }, set: { model.setCaptureDeterrence($0) })) {
+                        SheetRow(title: "Screen Capture Deterrence", detail: "For everyone in this room. Cloche on iPhone, Android and Windows keeps the room off screenshots. Web guests see a watermark, and a blur when they click away.") { EmptyView() }
+                    }
+                    .disabled(!model.room.paid)
+                    if !model.room.paid {
+                        HStack(spacing: 8) {
+                            TogetherBadge()
+                            Text("Open a room with Together to turn this on.").font(.cl(.footnote)).foregroundStyle(Cl.inkSoft)
+                        }
+                    }
+                } header: {
+                    Text("Privacy")
+                }
+                .roomRow()
+            }
             Section("Pause the room") {
                 Toggle(isOn: Binding(get: { model.room.covered }, set: { on in model.direct { $0.coverAll(on) } })) {
                     SheetRow(title: "Cover everyone", detail: "Cameras and mics rest until you lift it.") { EmptyView() }
@@ -710,4 +781,179 @@ struct PrivacySheet: View {
         .background(Cl.ground.ignoresSafeArea())
         .foregroundStyle(Cl.ink)
     }
+}
+
+/// A file offer in the chat: who sends it, each file's line, and what can be done with it.
+private struct FileCardView: View {
+    let card: FileCard
+    @ObservedObject var files: FileShare
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Glyph("doc.fill", size: 20)
+                Text(card.mine ? (card.count > 1 ? "You offered \(card.count) files" : "You offered a file")
+                     : (card.count > 1 ? "\(card.from) wants to send you \(card.count) files" : "\(card.from) wants to send you a file"))
+                    .font(.board(15, .heavy))
+            }
+            ForEach(card.rows) { row in
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.name).font(.board(16, .bold)).lineLimit(2)
+                        Text(fileDetail(row, mine: card.mine)).font(.board(13, .semibold)).foregroundStyle(Cl.inkSoft)
+                    }
+                    Spacer(minLength: 4)
+                    switch row.stage {
+                    case .held:
+                        Button("save") { files.save(row.id) }.font(.board(15)).foregroundStyle(Cl.accent)
+                        Button("discard") { files.discard(row.id) }.font(.board(15)).foregroundStyle(Cl.inkSoft)
+                    case .waiting, .moving:
+                        Button("cancel") { files.cancel(row.id) }.font(.board(15)).foregroundStyle(Cl.inkSoft)
+                    case .offered where card.mine:
+                        Button("cancel") { files.cancel(row.id) }.font(.board(15)).foregroundStyle(Cl.inkSoft)
+                    default:
+                        EmptyView()
+                    }
+                }
+                .buttonStyle(.borderless)
+                .accessibilityElement(children: .combine)
+            }
+            if card.canAnswer {
+                HStack(spacing: 8) {
+                    BoardPill("accept", kind: .go, height: 44) { files.accept(card.key) }
+                    BoardPill("decline", kind: .soft, height: 44) { files.decline(card.key) }
+                }
+                Text("Files stay on this iPhone until you save them, and go with the room.")
+                    .font(.board(12, .semibold)).foregroundStyle(Cl.inkSoft)
+            }
+            if !card.note.isEmpty {
+                Text(card.note).font(.board(13, .bold)).foregroundStyle(Cl.error)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 320, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Cl.surface))
+        .frame(maxWidth: .infinity, alignment: card.mine ? .trailing : .leading)
+    }
+}
+
+/// The system share sheet, for a file to save: `done` hears whether it went somewhere.
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    let done: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        vc.completionWithItemsHandler = { _, completed, _, _ in done(completed) }
+        return vc
+    }
+
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+
+/// Why file sharing stands as it does, in the room's words.
+private func fileWords(_ block: FileBlock?) -> String {
+    switch block {
+    case nil: return "Everyone here can send files, encrypted, through chat."
+    case .fips?: return "This build can’t send files."
+    case .oldServer?: return "The room’s server doesn’t carry files yet."
+    case .notHeard?: return "Waiting for the room to say whether files are on."
+    case .off?: return "The host has file sharing off."
+    case .guestChat?: return "Guests’ chat is off, and files go through chat."
+    }
+}
+
+/// Where the call plays, with the system's speaker picker, and the boards' Test sound.
+struct SoundRow: View {
+    @State private var playing = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Plays through").font(.cl(.body, .bold))
+                Text(CallAudio.route).font(.cl(.subheadline)).foregroundStyle(Cl.inkSoft)
+            }
+            Spacer()
+            RoutePicker().frame(width: 44, height: 44).accessibilityLabel("Choose where the call plays")
+            Button(playing ? "Playing…" : "Test sound") {
+                playing = true
+                Chime.play { playing = false }
+            }
+            .buttonStyle(.borderless)
+            .disabled(playing)
+        }
+    }
+}
+
+/// Layout: the view, the share's presentation, the order, and who to leave out (Android's Layout menu).
+private struct LayoutPage: View {
+    @ObservedObject var model: CallModel
+
+    var body: some View {
+        let layout = model.layout
+        let inShare = !model.sharing.isEmpty && layout.shareView
+        List {
+            Section("View") {
+                ForEach(RoomView.allCases) { v in
+                    check(v.text, !inShare && layout.view == v) { model.setView(v) }
+                }
+                if !model.sharing.isEmpty {
+                    check("Screen share", inShare) { model.showShares() }
+                }
+            }
+            .roomRow()
+            if inShare {
+                Section("Presentation") {
+                    ForEach(Presentation.allCases) { p in
+                        check(p.text, layout.presentation == p) { model.setPresentation(p) }
+                    }
+                    Toggle("Swap stage", isOn: Binding(get: { layout.swap }, set: { _ in model.toggleSwap() }))
+                }
+                .roomRow()
+                if model.sharing.count > 1 {
+                    Section("Shared screens") {
+                        let shown = Layout.screens(model.sharing, choice: layout.shareChoice)
+                        ForEach(Array(model.sharing.prefix(2)), id: \.self) { id in
+                            check(shareName(model, id), shown == [id]) { model.chooseShare(id) }
+                        }
+                        check("Both", shown.count > 1) { model.chooseShare(RoomLayout.both) }
+                    }
+                    .roomRow()
+                }
+            }
+            Section("Gallery order") {
+                ForEach(GalleryOrder.allCases) { o in
+                    check(o.text, layout.order == o) { model.setOrder(o) }
+                }
+            }
+            .roomRow()
+            Section {
+                Toggle("Hide self", isOn: Binding(get: { layout.hideSelf }, set: { _ in model.toggleHideSelf() }))
+                Toggle("Hide audio-only", isOn: Binding(get: { layout.hideAudioOnly }, set: { _ in model.toggleHideAudioOnly() }))
+                if model.floating.possible {
+                    Button("Float the room") { model.floating.float() }
+                }
+            } footer: {
+                Text("Pin people or hide them from the menu on their tile. Only your screen changes.").foregroundStyle(Cl.inkSoft)
+            }
+            .roomRow()
+        }
+        .roomList()
+    }
+
+    private func check(_ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title).foregroundStyle(Cl.ink)
+                Spacer()
+                if on { Image(systemName: "checkmark").foregroundStyle(Cl.accent).font(.system(size: 15, weight: .bold)) }
+            }
+        }
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A share's name, in the PWA's words.
+@MainActor func shareName(_ model: CallModel, _ owner: String) -> String {
+    "\(model.people.first { $0.id == owner }.map(shownName) ?? guestWord)’s screen"
 }

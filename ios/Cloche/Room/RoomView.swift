@@ -9,7 +9,7 @@ enum Arrangement: String, CaseIterable, Identifiable {
 
 /// The room sheet's pages.
 enum RoomTab: String, CaseIterable, Identifiable {
-    case you, invite, people, chat, room
+    case you, invite, people, chat, room, layout
     var id: String { rawValue }
     var word: String {
         switch self {
@@ -18,6 +18,7 @@ enum RoomTab: String, CaseIterable, Identifiable {
         case .people: return "Who's here"
         case .chat: return "Chat"
         case .room: return "Room"
+        case .layout: return "Layout"
         }
     }
 }
@@ -67,7 +68,8 @@ struct RoomView: View {
     private var others: [Person] { model.people.filter { !$0.you } }
     private var coHost: Bool { !model.hosting && model.room.host != nil && me.map { model.room.isModerator($0.id) } == true }
     private var moderating: Bool { model.hosting || coHost }
-    private var table: Bool { others.count > 1 }
+    /// More than the two of you, or a share on show: the room sits on aubergine, not slate.
+    private var table: Bool { others.count > 1 || (!model.sharing.isEmpty && model.layout.shareView) }
     private var knocking: Waiting? { moderating && panel == nil ? model.knocks.first { !waved.contains($0.id) } : nil }
 
     var body: some View {
@@ -82,6 +84,11 @@ struct RoomView: View {
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: knocking?.id)
         .animation(.easeInOut(duration: 0.2), value: chrome)
         .background((table ? Cl.table : Cl.slate).ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        // The room off screenshots and recordings: this member's own choice, or the host's.
+        .keptOffCaptures(guarded)
+        .ignoresSafeArea()
+        .background(FloatSource(floating: model.floating).ignoresSafeArea())
         .preferredColorScheme(.dark)
         .sheet(item: $panel) { p in
             Group {
@@ -106,7 +113,8 @@ struct RoomView: View {
             switch Launch.screen?.name {
             case "room-sheet": panel = .page(.people)
             case "room-more": panel = .more
-            case "room-chat": panel = .page(.chat)
+            case "room-chat", "room-files": panel = .page(.chat)
+            case "room-layout": panel = .page(.layout)
             default: break
             }
         }
@@ -120,12 +128,18 @@ struct RoomView: View {
     }
 
     private func leave() { if model.hosting { leaving = true } else { model.leave() } }
+
+    /// Kept off captures: by this member's choice or the host's. CI's photographs go without.
+    private var guarded: Bool { (model.secure || model.captureAsked) && Launch.screen == nil }
     private func open(_ tab: RoomTab) { panel = .page(tab) }
 
     private var room: some View {
         ZStack {
             if sound {
-                if table { tableStage } else { duoStage }
+                RoomStage(model: model, chrome: $chrome) { id in
+                    model.startDirect(id)
+                    open(.chat)
+                }
             }
             VStack(spacing: 10) {
                 if chrome { topBar.transition(.move(edge: .top).combined(with: .opacity)) }
@@ -139,84 +153,6 @@ struct RoomView: View {
             .padding(.bottom, 6)
         }
         .foregroundStyle(Cl.whippedCream)
-    }
-
-    // MARK: Two of you
-
-    private var duoStage: some View {
-        ZStack(alignment: .topTrailing) {
-            Group {
-                if let other = others.first {
-                    BigSeat(model: model, person: other)
-                } else if let me {
-                    BigSeat(model: model, person: me)
-                } else {
-                    Cl.slate
-                }
-            }
-            .ignoresSafeArea()
-            .contentShape(Rectangle())
-            .onTapGesture { chrome.toggle() }
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint(chrome ? "Hides the controls" : "Shows the controls")
-
-            if let other = others.first {
-                if let me { SelfCookie(model: model, me: me, size: 112).padding(.top, 70).padding(.trailing, 20) }
-                VStack(alignment: .leading, spacing: 6) {
-                    Spacer()
-                    NameChip(text: chipText(other), light: true)
-                    if model.speakers.active == other.id { Squiggle().frame(width: 200) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 24)
-                .padding(.bottom, chrome ? 118 : 40)
-                .allowsHitTesting(false)
-            }
-        }
-    }
-
-    // MARK: A full table
-
-    private var pages: [[Person]] {
-        let shown = model.room.spotlight.compactMap { id in others.first { $0.id == id } } + others.filter { !model.room.spotlight.contains($0.id) }
-        return stride(from: 0, to: shown.count, by: 3).map { Array(shown[$0..<min($0 + 3, shown.count)]) }
-    }
-
-    @State private var page = 0
-
-    private var tableStage: some View {
-        let pages = pages
-        return ZStack(alignment: .bottomTrailing) {
-            TabView(selection: $page) {
-                ForEach(pages.indices, id: \.self) { i in
-                    VStack(spacing: 12) {
-                        ForEach(pages[i]) { p in
-                            TableTile(model: model, person: p) { model.startDirect(p.id); open(.chat) }
-                        }
-                        if pages[i].count < 3 { ForEach(0..<(3 - pages[i].count), id: \.self) { _ in Color.clear } }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 64)
-                    .padding(.bottom, 120)
-                    .tag(i)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .contentShape(Rectangle())
-            .onTapGesture { chrome.toggle() }
-            if let me { SelfCookie(model: model, me: me, size: 100).padding(.trailing, 18).padding(.bottom, 144) }
-            if pages.count > 1 {
-                PageDots(count: pages.count, at: page).frame(maxWidth: .infinity).padding(.bottom, 104)
-            }
-        }
-    }
-
-    private func chipText(_ p: Person) -> String {
-        var t = shownName(p).lowercased()
-        if p.host && !model.hosting { t += " · host" }
-        if p.hand { t += " · ✋" }
-        if p.mic == false { t += " · mic resting" }
-        return t
     }
 
     // MARK: Over the faces
@@ -572,49 +508,101 @@ struct SelfCookie: View {
     }
 }
 
-/// A person's tile at a full table: their camera, or their shape; their name and state on a chip;
-/// a tangerine ring while they talk.
+/// A person's tile: their camera, or their shape; their name and state on a chip; a tangerine
+/// ring while they talk; a pin mark; and a menu: Pin, Spotlight for the host, Message, and Hide on
+/// my screen.
 struct TableTile: View {
     @ObservedObject var model: CallModel
-    let person: Person
+    let seat: Seat
+    var small = false
     let onChat: () -> Void
 
-    private var talking: Bool { model.speakers.active == person.id }
-    private var tile: Bool { model.tiles.contains { $0.member == person.id } }
+    private var person: Person? { model.people.first { $0.id == seat.id } }
+    private var talking: Bool { model.speakers.active == seat.id }
+    private var tile: Bool { model.tiles.contains { $0.member == seat.id } }
+    private var pinned: Bool { model.layout.pins.contains(seat.id) }
+    private var hidden: Bool { model.layout.hidden.contains(seat.id) }
+    private var radius: CGFloat { small ? 18 : 28 }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(person.camera == false ? Cl.tableRaised : Cl.slate)
-            if tile, person.camera != false, let door = model.door {
-                RemoteVideo(member: person.id, door: door)
+            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(seat.video && !hidden ? Cl.slate : Cl.tableRaised)
+            if hidden {
+                Text("Hidden on your screen").font(.board(13, .bold)).foregroundStyle(Cl.oat)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if seat.you, model.setup.camera, model.camera.running {
+                CameraPreview(session: model.camera.session)
+                    .scaleEffect(x: model.setup.front ? -1 : 1, y: 1)
+            } else if !seat.you, tile, person?.camera != false, let door = model.door {
+                RemoteVideo(member: seat.id, door: door)
             } else {
-                Initial(id: person.id, name: shownName(person), size: 96, tone: person.tone)
+                Initial(id: seat.id, name: person.map(shownName) ?? seat.name, size: small ? 44 : 96, tone: seat.you ? model.seatTone : seat.tone)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             HStack(spacing: 6) {
                 NameChip(text: chip)
-                if person.hand {
+                if person?.hand == true, !small {
                     Glyph("hand.raised.fill", size: 16, ink: Cl.chocolate, accent: Cl.wine)
                         .frame(width: 30, height: 30).background(Circle().fill(Cl.limoncello))
                 }
             }
-            .padding(12)
+            .padding(small ? 6 : 12)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).inset(by: -4).stroke(talking ? Cl.tangerine : .clear, lineWidth: 4))
-        .frame(maxHeight: 190)
-        .contextMenu {
-            Button(action: onChat) { Label("Message \(shownName(person))", systemImage: "bubble.left") }
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).inset(by: -3).stroke(talking ? Cl.tangerine : .clear, lineWidth: small ? 3 : 4))
+        .overlay(alignment: .topTrailing) {
+            Menu {
+                Button { model.pin(seat.id) } label: { Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") }
+                    .disabled(!pinned && model.layout.pins.count >= Layout.multiPinMax)
+                if model.hosting, person != nil {
+                    let lit = model.room.spotlight.contains(seat.id)
+                    Button { model.direct { $0.spotlight(seat.id, on: !lit) } } label: { Label(lit ? "Remove spotlight" : "Spotlight", systemImage: "star") }
+                }
+                if !seat.you, person != nil {
+                    Button(action: onChat) { Label("Message \(seat.name)", systemImage: "bubble.left") }
+                }
+                Button { model.toggleHidden(seat.id) } label: { Label(hidden ? "Show on my screen" : "Hide on my screen", systemImage: hidden ? "eye" : "eye.slash") }
+            } label: {
+                Glyph(pinned ? "pin.fill" : "ellipsis", size: small ? 14 : 18, ink: Cl.whippedCream, accent: Cl.tangerine)
+                    .frame(width: small ? 28 : 36, height: small ? 28 : 36)
+                    .background(Circle().fill(Cl.dock.opacity(0.7)))
+                    .padding(small ? 4 : 10)
+            }
+            .accessibilityLabel("Options for \(seat.name)")
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(seatLabel(model, person))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(person.map { seatLabel(model, $0) } ?? seat.name)
     }
 
     private var chip: String {
-        var t = shownName(person).lowercased()
-        if talking { t += " · talking" } else if person.camera == false { t += " · camera off" }
-        if person.mic == false { t += " · mic resting" }
+        var t = seat.you ? "you" : seat.name.lowercased()
+        if small { return t }
+        if talking { t += " · talking" } else if !seat.video { t += " · camera off" }
+        if person?.mic == false { t += " · mic resting" }
         return t
+    }
+}
+
+/// A member's shared screen, fitted whole: a share keeps its own shape.
+struct ShareTile: View {
+    @ObservedObject var model: CallModel
+    let owner: String
+
+    var body: some View {
+        let name = shareName(model, owner)
+        ZStack(alignment: .bottomLeading) {
+            RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Cl.dock)
+            if model.tiles.contains(where: { $0.member == owner + shareSuffix }), let door = model.door {
+                RemoteVideo(member: owner + shareSuffix, door: door, fit: true)
+            } else {
+                Text("Waiting for \(name)").font(.board(14, .bold)).foregroundStyle(Cl.oat)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            NameChip(text: name.lowercased()).padding(8)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
     }
 }
 
@@ -632,11 +620,14 @@ struct TableTile: View {
 struct RemoteVideo: View {
     let member: String
     let door: Door
+    /// Whole, with bars where the shape differs (a share); else filling the place (a camera).
+    var fit = false
     @StateObject private var picture: TilePicture
 
-    init(member: String, door: Door) {
+    init(member: String, door: Door, fit: Bool = false) {
         self.member = member
         self.door = door
+        self.fit = fit
         _picture = StateObject(wrappedValue: TilePicture(member: member))
     }
 
@@ -645,7 +636,7 @@ struct RemoteVideo: View {
             if let image = picture.image {
                 Image(decorative: image, scale: 1)
                     .resizable()
-                    .scaledToFill()
+                    .aspectRatio(contentMode: fit ? .fit : .fill)
                     .rotationEffect(.degrees(Double(picture.degrees)))
                     .frame(width: g.size.width, height: g.size.height)
                     .clipped()

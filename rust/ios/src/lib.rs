@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use cloche_android::{end_code, meta_line, room, step_code};
 use cloche_mls::Client;
+use cloche_session::files::{fid_from_text, fid_text, FileEvent, FileId, NewFile};
 use cloche_session::{
     room_meta, Answer, Directive, Door, End, Listener, Meta, NotSent, RoomEvent, RoomRules, Rule,
     Step,
@@ -251,11 +252,18 @@ pub type StepFn = extern "C" fn(context: *mut c_void, step: i32);
 /// valid only for the call.
 pub type RoomFn = extern "C" fn(context: *mut c_void, line: *const c_char);
 
+/// Called on the walk's own thread with a file's bytes: the file's id (as
+/// `file` lines write it), where in the file they start, and the bytes, valid
+/// only for the call. A file's bytes never cross as text in a line.
+pub type FileFn =
+    extern "C" fn(context: *mut c_void, fid: *const c_char, at: u64, bytes: *const u8, len: usize);
+
 /// The Swift listener, called on the walk's own thread.
 struct Swift {
     context: *mut c_void,
     on_step: StepFn,
     on_room: RoomFn,
+    on_file: FileFn,
 }
 
 impl Listener for Swift {
@@ -264,6 +272,18 @@ impl Listener for Swift {
     }
 
     fn room(&mut self, e: RoomEvent) {
+        if let RoomEvent::File(FileEvent::Chunk { fid, at, bytes }) = &e {
+            if let Ok(id) = CString::new(fid_text(fid)) {
+                (self.on_file)(
+                    self.context,
+                    id.as_ptr(),
+                    u64::from(*at),
+                    bytes.as_ptr(),
+                    bytes.len(),
+                );
+            }
+            return;
+        }
         let Some(line) = room::line(&e) else {
             return;
         };
@@ -277,6 +297,7 @@ impl Listener for Swift {
 ///
 /// # Safety
 /// As `cloche_door_enter`.
+#[allow(clippy::too_many_arguments)]
 unsafe fn walk(
     handle: *const Door,
     link: *const c_char,
@@ -284,6 +305,7 @@ unsafe fn walk(
     context: *mut c_void,
     on_step: StepFn,
     on_room: RoomFn,
+    on_file: FileFn,
     enter: impl FnOnce(&Door, &str, &str, &mut dyn Listener) -> End,
 ) -> i32 {
     guard(END_INTERNAL, || {
@@ -294,6 +316,7 @@ unsafe fn walk(
             context,
             on_step,
             on_room,
+            on_file,
         };
         end_code(enter(&d, link, name, &mut listener))
     })
@@ -313,6 +336,7 @@ pub unsafe extern "C" fn cloche_door_enter(
     context: *mut c_void,
     on_step: StepFn,
     on_room: RoomFn,
+    on_file: FileFn,
 ) -> i32 {
     walk(
         handle,
@@ -321,6 +345,7 @@ pub unsafe extern "C" fn cloche_door_enter(
         context,
         on_step,
         on_room,
+        on_file,
         |d, l, n, s| d.enter(l, n, s),
     )
 }
@@ -338,6 +363,7 @@ pub unsafe extern "C" fn cloche_door_host(
     context: *mut c_void,
     on_step: StepFn,
     on_room: RoomFn,
+    on_file: FileFn,
 ) -> i32 {
     walk(
         handle,
@@ -346,6 +372,7 @@ pub unsafe extern "C" fn cloche_door_host(
         context,
         on_step,
         on_room,
+        on_file,
         |d, o, n, s| d.host(o, n, s),
     )
 }
@@ -494,6 +521,162 @@ pub unsafe extern "C" fn cloche_door_note(handle: *const Door, note: *const c_ch
         (Some(d), Some(note)) => d.door_note(note),
         _ => false,
     })
+}
+
+/// Host: Screen Capture Deterrence on or off for the room
+/// (`Door::set_capture_deterrence`). False when not in the room.
+///
+/// # Safety
+/// `handle` is null or a live door.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_capture_deterrence(handle: *const Door, on: bool) -> bool {
+    guard(false, || {
+        door(handle).is_some_and(|d| d.set_capture_deterrence(on))
+    })
+}
+
+/// Host: file sharing on or off (`Door::set_file_share`). False when not in
+/// the room.
+///
+/// # Safety
+/// `handle` is null or a live door.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_file_share(handle: *const Door, on: bool) -> bool {
+    guard(false, || door(handle).is_some_and(|d| d.set_file_share(on)))
+}
+
+/// `cloche_door_file_offer`'s rows: one `name US size` per file, joined by RS.
+fn new_files(rows: &str) -> Option<Vec<NewFile>> {
+    rows.split(room::PERSON)
+        .map(|row| {
+            let (name, size) = row.split_once(room::FIELD)?;
+            Some(NewFile {
+                name: name.to_owned(),
+                size: size.parse().ok()?,
+                mime: String::new(),
+            })
+        })
+        .collect()
+}
+
+/// Offers files to the room, or to the member `to` alone (empty for the
+/// room). `files` is one `name US size` per file, joined by RS. Their ids in
+/// order, joined by commas (free it); null when not in the room or a row is
+/// not so.
+///
+/// # Safety
+/// `handle` is null or a live door; the strings are null or NUL-terminated.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_file_offer(
+    handle: *const Door,
+    to: *const c_char,
+    files: *const c_char,
+) -> *mut c_char {
+    guard(std::ptr::null_mut(), || {
+        let (Some(d), Some(to), Some(files)) = (door(handle), text(to), text(files)) else {
+            return std::ptr::null_mut();
+        };
+        let Some(files) = new_files(files) else {
+            return std::ptr::null_mut();
+        };
+        let Some(ids) = d.offer_files((!to.is_empty()).then_some(to), files) else {
+            return std::ptr::null_mut();
+        };
+        let ids: Vec<String> = ids.iter().map(fid_text).collect();
+        give(ids.join(","))
+    })
+}
+
+/// What Swift asks about the file `id`: false for an id that is none, or when
+/// not in the room.
+///
+/// # Safety
+/// `handle` is null or a live door; `id` is null or NUL-terminated.
+unsafe fn on_file(
+    handle: *const Door,
+    id: *const c_char,
+    ask: impl FnOnce(&Door, FileId) -> bool,
+) -> bool {
+    guard(false, || {
+        let fid = text(id).and_then(fid_from_text);
+        door(handle).zip(fid).is_some_and(|(d, fid)| ask(&d, fid))
+    })
+}
+
+/// Accepts (`accept`) or declines an offer.
+///
+/// # Safety
+/// As `on_file`.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_file_answer(
+    handle: *const Door,
+    id: *const c_char,
+    accept: bool,
+) -> bool {
+    on_file(handle, id, |d, fid| {
+        if accept {
+            d.accept_file(fid)
+        } else {
+            d.decline_file(fid)
+        }
+    })
+}
+
+/// Ends a transfer, on either side.
+///
+/// # Safety
+/// As `on_file`.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_file_cancel(handle: *const Door, id: *const c_char) -> bool {
+    on_file(handle, id, |d, fid| d.cancel_file(fid))
+}
+
+/// The `len` bytes at `bytes` that a `need` line asked for, from `at`.
+///
+/// # Safety
+/// As `on_file`; `bytes` is null or points at `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_file_push(
+    handle: *const Door,
+    id: *const c_char,
+    at: u64,
+    bytes: *const u8,
+    len: usize,
+) -> bool {
+    let (Ok(at), false) = (u32::try_from(at), bytes.is_null() && len > 0) else {
+        return false;
+    };
+    let data = if len == 0 {
+        Vec::new()
+    } else {
+        std::slice::from_raw_parts(bytes, len).to_vec()
+    };
+    on_file(handle, id, |d, fid| d.push_file(fid, at, data))
+}
+
+/// Every byte of the file before `upto` is written.
+///
+/// # Safety
+/// As `on_file`.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_file_wrote(
+    handle: *const Door,
+    id: *const c_char,
+    upto: u64,
+) -> bool {
+    let Ok(upto) = u32::try_from(upto) else {
+        return false;
+    };
+    on_file(handle, id, |d, fid| d.wrote_file(fid, upto))
+}
+
+/// The app could not read or write the file.
+///
+/// # Safety
+/// As `on_file`.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_file_fail(handle: *const Door, id: *const c_char) -> bool {
+    on_file(handle, id, |d, fid| d.fail_file(fid))
 }
 
 /// Says `body` to the room: the message's id, or SAY_NOT_IN_ROOM / SAY_SIZE.
@@ -787,6 +970,8 @@ mod tests {
 
     extern "C" fn on_room(_: *mut c_void, _: *const c_char) {}
 
+    extern "C" fn on_file(_: *mut c_void, _: *const c_char, _: u64, _: *const u8, _: usize) {}
+
     #[test]
     fn a_walk_with_a_bad_invite_ends_at_once() {
         let d = cloche_door_new();
@@ -799,6 +984,7 @@ mod tests {
                 none,
                 on_step,
                 on_room,
+                on_file,
             )
         };
         assert_eq!(end, cloche_android::END_BAD_INVITE);
@@ -810,6 +996,7 @@ mod tests {
                 none,
                 on_step,
                 on_room,
+                on_file,
             )
         };
         assert_eq!(missing, END_INTERNAL);
