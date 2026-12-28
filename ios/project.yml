@@ -12,6 +12,13 @@ targets:
         - ClocheTests
     sources:
       - Cloche
+      - Shared
+    entitlements:
+      path: Cloche/Cloche.entitlements
+      properties:
+        # The screen broadcast reaches the app through this group's folder.
+        com.apple.security.application-groups:
+          - group.app.getcloche.cloche
     info:
       path: Cloche/Info.plist
       properties:
@@ -34,6 +41,7 @@ targets:
         UIBackgroundModes:
           - audio
     dependencies:
+      - target: Broadcast
       - framework: build/ClocheEngine.xcframework
         embed: false
       # What libwebrtc links (third_party/livekit/webrtc-sys/build.rs, "ios").
@@ -51,6 +59,7 @@ targets:
       - sdk: Network.framework
       - sdk: OpenGLES.framework
       - sdk: QuartzCore.framework
+      - sdk: ReplayKit.framework
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: VideoToolbox.framework
@@ -70,6 +79,42 @@ targets:
         OTHER_LDFLAGS:
           - $(inherited)
           - -ObjC
+  # The screen broadcast iOS runs while this member shares their screen.
+  Broadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Broadcast
+      - Shared
+    entitlements:
+      path: Broadcast/Broadcast.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.app.getcloche.cloche
+    info:
+      path: Broadcast/Info.plist
+      properties:
+        CFBundleDisplayName: Cloche
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    dependencies:
+      - sdk: ReplayKit.framework
+      - sdk: VideoToolbox.framework
+      - sdk: CoreVideo.framework
+      - sdk: CoreMedia.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.getcloche.cloche.broadcast
+        MARKETING_VERSION: 1.0.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ARCHS: arm64
+        APPLICATION_EXTENSION_API_ONLY: YES
   ClocheTests:
     type: bundle.unit-test
     platform: iOS

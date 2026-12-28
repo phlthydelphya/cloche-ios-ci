@@ -246,6 +246,9 @@ final class CallModel: ObservableObject {
     @Published private(set) var captureAsked = false
     /// This member's own screen share, and why it last stopped or failed.
     @Published private(set) var myShare: MyShare?
+    /// This member's screen is going to the room from the broadcast.
+    @Published private(set) var sharingScreen = false
+    let screenIn = ScreenIn()
     /// Keep the room off screenshots and recordings, on this iPhone (Android's secure window).
     @Published var secure: Bool { didSet { defaults.set(secure, forKey: Keys.secure) } }
     /// Hosting: the room about to open starts with Screen Capture Deterrence on, as the last did.
@@ -285,12 +288,16 @@ final class CallModel: ObservableObject {
             front: true,
             quiet: defaults.object(forKey: Keys.quiet) as? Bool ?? true
         )
-        setup = joinDefaults
         secure = defaults.object(forKey: Keys.secure) as? Bool ?? true
+        setup = joinDefaults
         files.door = { [weak self] in self?.door }
         floating.door = { [weak self] in self?.door }
         floating.pick = { [weak self] in self?.floatingMember() }
         files.news = { [weak self] in self?.flash($0) }
+        screenIn.changed = { [weak self] on, note in
+            self?.sharingScreen = on
+            if let note { self?.flash(note) }
+        }
         files.nameOf = { [weak self] id in self?.people.first { $0.id == id }.map(shownName) ?? guestWord }
         files.onCard = { [weak self] key, from, direct in self?.fileLine(key, from: from, direct: direct) }
     }
@@ -460,6 +467,8 @@ final class CallModel: ObservableObject {
         )
         self.door = door
         held.door = door
+        screenIn.door = door
+        screenIn.open()
         if previewOff { door.peepholePreview(false) }
         sendCamera(sendsCamera)
     }
@@ -529,6 +538,9 @@ final class CallModel: ObservableObject {
         floating.detach()
         captureAsked = false
         myShare = nil
+        screenIn.close()
+        screenIn.door = nil
+        sharingScreen = false
         files.forget()
     }
 
@@ -550,7 +562,19 @@ final class CallModel: ObservableObject {
                 layout.shareView = true
                 layout.shareChoice = nil
             }
-        case .mine(let m): myShare = m
+        case .mine(let m):
+            myShare = m
+            if m != .on {
+                // Stopped here, by the server, or refused: the broadcast ends with it.
+                screenIn.end()
+                switch m {
+                case .full: flash(shareFull)
+                case .rate: flash(shareRate)
+                case .guestOff: flash(shareGuestOff)
+                case .noMedia: flash(shareNoCall)
+                default: break
+                }
+            }
         case .file(let f): files.on(f)
         case .capture(let on): captureAsked = on
         case .reaction(let from, let emoji): float(from, emoji)
@@ -762,6 +786,23 @@ final class CallModel: ObservableObject {
     // MARK: Capture and files
 
     /// Host: Screen Capture Deterrence; the choice opens the next hosted room the same way.
+    /// Screen sharing needs the app group the broadcast reaches the app through.
+    var canShareScreen: Bool { ScreenPipe.path != nil }
+
+    /// Whether a guest's share is turned off by the host.
+    var shareTurnedOff: Bool {
+        guard let me = people.first(where: \.you) else { return false }
+        return room.guestShareOff && !room.isModerator(me.id)
+    }
+
+    /// Ends this member's screen share.
+    func stopScreen() { screenIn.end() }
+
+    /// Says why the share tile does nothing.
+    func shareRefused() {
+        flash(shareTurnedOff ? shareGuestOff : "Sharing your screen needs Cloche’s signed build.")
+    }
+
     func setCaptureDeterrence(_ on: Bool) {
         defaults.set(on, forKey: Keys.captureDeterrence)
         door?.captureDeterrence(on)

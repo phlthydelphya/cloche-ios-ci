@@ -80,6 +80,7 @@ struct MoreSheet: View {
         let tone: Color
         let art: TileArt
         let lit: Bool
+        var broadcast = false
         let action: () -> Void
         var id: String { label }
     }
@@ -101,6 +102,18 @@ struct MoreSheet: View {
                 go(.page(.people))
             },
         ]
+        if model.sharingScreen {
+            t.append(Tile(label: "stop sharing", symbol: "rectangle.on.rectangle.slash", bg: Cl.tangerine, fg: n, accent: w, tone: Color(hex: 0xEE9050), art: .fan, lit: true) {
+                model.stopScreen()
+                go(nil)
+            })
+        } else {
+            let open = model.canShareScreen && !model.shareTurnedOff
+            t.append(Tile(label: "share screen", symbol: "rectangle.on.rectangle", bg: Cl.tangerine, fg: n, accent: w, tone: Color(hex: 0xEE9050), art: .fan, lit: false, broadcast: open) {
+                model.shareRefused()
+                go(nil)
+            })
+        }
         t.append(Tile(label: "layout", symbol: "rectangle.3.group.fill", bg: Cl.honey, fg: c, accent: Cl.burntTangerine, tone: Color(hex: 0xE2C27F), art: .disc, lit: false) {
             go(.page(.layout))
         })
@@ -197,6 +210,10 @@ struct MoreSheet: View {
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(t.lit ? Cl.limoncello : .clear, lineWidth: 4))
         }
         .buttonStyle(SquishStyle())
+        .overlay {
+            // iOS's own picker takes the tap and asks before the broadcast starts.
+            if t.broadcast { BroadcastPicker().opacity(0.02) }
+        }
         .accessibilityLabel(t.label)
         .accessibilityAddTraits(t.lit ? .isSelected : [])
     }

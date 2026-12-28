@@ -1,3 +1,6 @@
 build/
 Cloche.xcodeproj/
 Cloche/Info.plist
+Broadcast/Info.plist
+Cloche/Cloche.entitlements
+Broadcast/Broadcast.entitlements
