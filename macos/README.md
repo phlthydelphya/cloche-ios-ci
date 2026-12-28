@@ -1,7 +1,7 @@
 # Cloche for Mac
 
 The native macOS app: SwiftUI with AppKit where a Mac needs it, on the same engine as every
-other Cloche app. This is the framework the rest of the app grows on, not the finished app.
+other Cloche app, with the iPhone app's features.
 
 ## How it fits together
 
@@ -16,34 +16,49 @@ other Cloche app. This is the framework the rest of the app grows on, not the fi
         rust/session · rust/rtc (libwebrtc) · rust/mls · rust/core · rust/primitives
 ```
 
-- The engine is built for Apple silicon by `build-macos-engine.sh` into
-  `macos/build/ClocheEngine.xcframework`, with LiveKit's pinned `mac-arm64` libwebrtc
-  (`scripts/fetch-webrtc.sh`).
+- The engine is built for Apple silicon and Intel by `build-macos-engine.sh` and joined into one
+  universal `macos/build/ClocheEngine.xcframework`, with LiveKit's pinned `mac-arm64` and
+  `mac-x64` libwebrtc (`scripts/fetch-webrtc.sh`).
 - `project.yml` (XcodeGen) compiles the three shared engine files straight from
   `ios/Cloche/Engine`, so a change to the engine's lines reaches the iPhone and the Mac together.
   Text that names the device reads "Mac" here and "iPhone" there (`thisDevice` in `Door.swift`).
 - The Linear Tangerine tokens are in `Cloche/Theme.swift`: cream in the light, the iPhone
   boards' cocoa in the dark, the room's stage dark in both.
 
-## What is in this first pass
+## What it does
 
 - Start-up crypto self-check; Cloche stops if it fails, as on every platform.
-- Welcome, Home (join with an invite, host on a server with a beta pass), getting ready with the
-  camera's preview, the walk in (connecting, knocking, joining), the room, and the ended screen.
-- The room: a stage of seats sized to fill the window, the dock (mic, camera, hand, react, step
-  out), the toolbar, and an inspector with Who's here, Chat and At the door (let in, not now,
-  let everyone in, mute, ask to leave).
-- Mac conventions: a Room menu with keyboard shortcuts, Paste Invite Link (⇧⌘V), a Settings
-  window (General, Hosting, About), SF Symbols throughout, App Sandbox entitlements.
-- The call itself: the engine's microphone and speaker, the camera's NV12 frames sent through
-  the door, and other members' frames drawn on their seats.
+- The walkthrough (an evening in a room, six parts) and the tour (five stops), Home (join with
+  an invite, host on a server with a beta pass), getting ready with the camera, its effects and
+  the mic meter, the walk in with the host's door note, the room, and the ended screen.
+- The room: gallery with pages, speaker and multi-speaker views, pins, spotlight, hide self and
+  people without video; shared screens side by side, over and below, picture in picture or
+  alone; reactions floating on seats; captions under the stage.
+- The dock: mic (with its level), camera, camera effects, share screen, hand, react, captions,
+  and More (views, floating video over other apps, stepping away from the sound, send a file).
+- The inspector: Who's here, Chat (the room and direct conversations, files offered in place),
+  the Door (peeks, let in, not now, not today, let everyone in, the door note) and the Room
+  tools (room code compare, invite copy, renew and stop, lock, camera and mic rules, guest chat
+  and share, file sharing, cover everyone, screenshot protection for the room).
+- Right-click on a person: pin, message, hide on my screen, and for hosts spotlight, mute, let
+  speak, co-host, send to the waiting room, ask to leave. Hosts can end the room for everyone.
+- Screen sharing through ScreenCaptureKit and macOS's own picker, with the shared app's sound.
+- Capture protection keeps Cloche's windows out of screenshots and recordings.
+- Knock and message alerts while Cloche is in the background, saying who and never what.
+- Mac conventions: a Room menu with keyboard shortcuts, Paste Invite Link (⇧⌘V), Help with the
+  tour, a Settings window (General, Camera and Sound, Privacy, Hosting, About), SF Symbols, App
+  Sandbox entitlements, one universal app for Apple silicon and Intel.
+
+Shared with the iPhone app, compiled from `ios/`: Door, RoomEvent, FileEvent, Captions, Effects,
+Layout and FileShare.
 
 ## Not built yet
 
-Screen sharing (ScreenCaptureKit), captions, camera effects, file sharing, layouts and pins,
-reactions on the stage, the walkthrough and tour from the other apps, device pickers, the mic
-meter, a Metal path for remote video, picture in picture, notifications for knocks, an Intel
-build, and signing, notarizing and a `.dmg`.
+- Choosing the microphone and speakers inside Cloche: the engine uses the Mac's own choices in
+  System Settings (the C ABI has no device ids for Apple yet).
+- Remote video is copied to images on the main thread at 24 a second; a Metal path is the next
+  step for large rooms.
+- Signing, notarizing and a `.dmg`: these need an Apple Developer account and its secrets.
 
 ## Build
 
@@ -55,6 +70,7 @@ brew install xcodegen
 cd macos && xcodegen generate && open ClocheMac.xcodeproj
 ```
 
-CI (`.github/workflows/macos-build.yml`) builds the engine and the app, runs the unit tests,
+CI (`.github/workflows/macos-build.yml`) builds the engine and the app (debug, and a universal
+release), runs the unit tests,
 runs `Cloche -cloche-check` (crypto, MLS and an encrypted call inside the process), and draws
 each screen with `Cloche -cloche-render <folder>`, cream and cocoa.
