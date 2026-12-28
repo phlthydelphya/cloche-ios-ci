@@ -1,0 +1,25 @@
+[package]
+name = "rustwinui-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Pure app logic. No FFI, no Windows types."
+
+[features]
+# Accept http://localhost invite links in release builds (local development).
+dev-links = []
+
+[dependencies]
+zeroize = "1.8"
+cloche-primitives = { path = "../primitives" }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Tests cross-check every backend the platform has.
+[dev-dependencies]
+cloche-primitives = { path = "../primitives", features = ["rustcrypto"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+cloche-primitives = { path = "../primitives", features = ["rustcrypto", "cng"] }

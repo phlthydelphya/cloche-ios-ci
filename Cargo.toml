@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = ["rust/core", "rust/core-ffi", "rust/effects", "rust/crypto", "rust/mls-cng", "rust/primitives", "rust/mls", "rust/net", "rust/session", "rust/android", "rust/ios", "rust/rtc", "rust/captions", "rust/notes"]
+# Vendored crates build as dependencies, not members: their lints and tests are upstream's.
+exclude = ["third_party"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+# Panics must unwind so core-ffi can catch them at the C boundary.
+[profile.release]
+panic = "unwind"
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"
+
+# The vendored crates name each other on crates.io; use the vendored,
+# patched copies (third_party/livekit/README.md).
+[patch.crates-io]
+webrtc-sys = { path = "third_party/livekit/webrtc-sys" }
+webrtc-sys-build = { path = "third_party/livekit/webrtc-sys-build" }
+
+# The camera effects run on every camera frame: optimised in debug builds too, or a debug
+# build's camera crawls with an effect on.
+[profile.dev.package.cloche-effects]
+opt-level = 3
+[profile.dev.package.tract-core]
+opt-level = 3
+[profile.dev.package.tract-linalg]
+opt-level = 3
+# Translated captions: unoptimised, one line takes seconds.
+[profile.dev.package.fxtranslate]
+opt-level = 3

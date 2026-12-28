@@ -1,0 +1,22 @@
+[package]
+name = "cloche-mls-cng"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "OpenMLS crypto provider backed by cloche-crypto (Windows CNG). Includes HPKE (RFC 9180) built from CNG primitives."
+
+# Windows CNG only: the crate is empty on other systems.
+[target.'cfg(windows)'.dependencies]
+cloche-crypto = { path = "../crypto" }
+openmls_traits = "=0.6.0"
+openmls_memory_storage = "0.6"
+tls_codec = "0.5"
+zeroize = "1.8"
+
+[target.'cfg(windows)'.dev-dependencies]
+openmls = "=0.9.0"
+# Reference (non-FIPS) provider, tests only: proves byte-for-byte interop.
+openmls_rust_crypto = "0.6"
+openmls_basic_credential = "0.6"
+serde_json = "1"

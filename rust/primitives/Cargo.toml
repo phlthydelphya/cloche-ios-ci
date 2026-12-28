@@ -1,0 +1,26 @@
+[package]
+name = "cloche-primitives"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The engine's crypto port: one trait, a backend chosen at build time."
+
+[features]
+# Standard build (Windows, Ubuntu, macOS): RustCrypto, the same algorithms the web client uses.
+rustcrypto = ["dep:sha2", "dep:hmac", "dep:hkdf", "dep:aes-gcm", "dep:getrandom"]
+# FIPS build on Windows: every operation inside CNG (CMVP-validated module).
+cng = ["dep:cloche-crypto"]
+
+[dependencies]
+zeroize = "1.8"
+# Constant-time comparison (dalek-cryptography/subtle). Not crypto itself; allowed in both builds.
+subtle = "2.6"
+sha2 = { version = "0.10", optional = true }
+hmac = { version = "0.12", optional = true }
+hkdf = { version = "0.12", optional = true }
+aes-gcm = { version = "0.10", optional = true, default-features = false, features = ["aes", "alloc", "zeroize"] }
+getrandom = { version = "0.3", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+cloche-crypto = { path = "../crypto", optional = true }

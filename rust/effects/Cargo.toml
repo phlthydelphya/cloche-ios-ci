@@ -1,0 +1,11 @@
+[package]
+name = "cloche-effects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The web's camera effects (Auteura's engine) on the CPU, on NV12 camera frames: blur, low light, grain, portrait light, follow and mirror."
+
+[dependencies]
+# The person mask's model (model/README.md): pure Rust, no native runtime to ship.
+tract-onnx = "0.23"

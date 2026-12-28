@@ -1,0 +1,101 @@
+{
+  "notice": "Recorded OpenMLS export; not re-derivable because OpenMLS 0.9 keeps exporter_secret crate-private; public test material only, discarded keys.",
+  "exporter_label": "SFrame 1.0 Base Key",
+  "exporter_label_hex": "534672616d6520312e302042617365204b6579",
+  "exporter_context_hex": "",
+  "exporter_length": 16,
+  "mls_suite_hex": "004f",
+  "group_id_hex": "70302d7265616c2d67726f7570",
+  "epoch_decimal": "1",
+  "leaf": 0,
+  "group_context_tls_hex": "0001004f0d70302d7265616c2d67726f75700000000000000001201e1d199e1c23057e5566774b24adacc74d9d2780d6e97205c855b6967490f18720360a739b4a7574c950a583f6965865743bdc5030e8193f61c4169eed478afba93cff012a010020dce40177b1eb2a9f43743cbf437d853ec0699d5e0c4bc45ba64bd96c347efe130005616c696365ff0202020100030704ff01ff020000",
+  "base_key_hex": "cf6c86ff5456019178240891d5d7cd22",
+  "kid_vectors": [
+    {
+      "name": "first-sender",
+      "worker_serial": 0,
+      "leaf": 0,
+      "epoch_decimal": "1",
+      "kid_decimal": 1,
+      "kid_hex": "0x0000000000000001",
+      "sframe_key_hex": "cf06638efff8e272a69f07386c895ca8",
+      "sframe_salt_hex": "70a045af6554447c27450c91"
+    },
+    {
+      "name": "replacement-worker",
+      "worker_serial": 1,
+      "leaf": 3,
+      "epoch_decimal": "1",
+      "kid_decimal": 16777985,
+      "kid_hex": "0x0000000001000301",
+      "sframe_key_hex": "c044be5fc6e22f9f32f1a5e321bd78a1",
+      "sframe_salt_hex": "7e3770615c894cfa14439d83"
+    },
+    {
+      "name": "largest-valid",
+      "worker_serial": 4294967295,
+      "leaf": 65535,
+      "epoch_decimal": "1",
+      "kid_decimal": 72057594037927681,
+      "kid_hex": "0x00ffffffffffff01",
+      "sframe_key_hex": "3d8df45d234e02ea61b40ae9b3547b50",
+      "sframe_salt_hex": "f374adbed4e242b7680bca27"
+    }
+  ],
+  "frames": [
+    {
+      "name": "opus",
+      "codec": 1,
+      "prefix_length": 1,
+      "kid_vector": "first-sender",
+      "kid_decimal": 1,
+      "kid_hex": "0x0000000000000001",
+      "ctr_decimal": 0,
+      "ctr_hex": "0x00000000",
+      "plaintext_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "clear_prefix_hex": "00",
+      "header_hex": "10",
+      "metadata_hex": "010100",
+      "nonce_hex": "70a045af6554447c27450c91",
+      "aad_hex": "10010100",
+      "ciphertext_hex": "6549073dfdc6a861e150e72fe1a7b74160c531040f6e4730ee1f00d55fd662833274ab2454cf2db16eeae5ee43cb2214aa4168fd7ab36392b2621a72cf9efe3f9de5d7c60158c81472649b6475e264",
+      "wire_hex": "00106549073dfdc6a861e150e72fe1a7b74160c531040f6e4730ee1f00d55fd662833274ab2454cf2db16eeae5ee43cb2214aa4168fd7ab36392b2621a72cf9efe3f9de5d7c60158c81472649b6475e264"
+    },
+    {
+      "name": "vp8-delta",
+      "codec": 2,
+      "prefix_length": 3,
+      "kid_vector": "replacement-worker",
+      "kid_decimal": 16777985,
+      "kid_hex": "0x0000000001000301",
+      "ctr_decimal": 16777216,
+      "ctr_hex": "0x01000000",
+      "plaintext_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "clear_prefix_hex": "000102",
+      "header_hex": "bb0100030101000000",
+      "metadata_hex": "0203000102",
+      "nonce_hex": "7e3770615c894cfa15439d83",
+      "aad_hex": "bb01000301010000000203000102",
+      "ciphertext_hex": "6f26a5206d27ad910619d52fa8aa4c0c5b38c8d277ff1d86fbd07291d37c727e2099f99103ff9a010a6248cbdba70fde1bf9ba4714b83fbb72fdbf567417ffac1241501ca0759429dd3643f76a",
+      "wire_hex": "000102bb01000301010000006f26a5206d27ad910619d52fa8aa4c0c5b38c8d277ff1d86fbd07291d37c727e2099f99103ff9a010a6248cbdba70fde1bf9ba4714b83fbb72fdbf567417ffac1241501ca0759429dd3643f76a"
+    },
+    {
+      "name": "vp8-key",
+      "codec": 2,
+      "prefix_length": 10,
+      "kid_vector": "largest-valid",
+      "kid_decimal": 72057594037927681,
+      "kid_hex": "0x00ffffffffffff01",
+      "ctr_decimal": 4294967295,
+      "ctr_hex": "0xffffffff",
+      "plaintext_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "clear_prefix_hex": "00010203040506070809",
+      "header_hex": "ebffffffffffff01ffffffff",
+      "metadata_hex": "020a00010203040506070809",
+      "nonce_hex": "f374adbed4e242b797f435d8",
+      "aad_hex": "ebffffffffffff01ffffffff020a00010203040506070809",
+      "ciphertext_hex": "4175476ef2c45898b00ff435562c20c2c82641a8af97692f3a4ba725a43165f697daf0364a360eb0ca04abef90b005abb8ace935c42b040b2d7e3189ed20ed892c5c035fbe08",
+      "wire_hex": "00010203040506070809ebffffffffffff01ffffffff4175476ef2c45898b00ff435562c20c2c82641a8af97692f3a4ba725a43165f697daf0364a360eb0ca04abef90b005abb8ace935c42b040b2d7e3189ed20ed892c5c035fbe08"
+    }
+  ]
+}

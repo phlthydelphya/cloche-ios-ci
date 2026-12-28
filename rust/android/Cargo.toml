@@ -1,0 +1,32 @@
+[package]
+name = "cloche-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "JNI over the engine for the Android app (android/). Only unsafe code lives here."
+
+[lib]
+name = "cloche_android"          # -> libcloche_android.so
+crate-type = ["cdylib", "rlib"]  # rlib lets cargo test the plain functions
+doctest = false
+
+[dependencies]
+cloche-session = { path = "../session" }
+cloche-primitives = { path = "../primitives", features = ["rustcrypto"] }
+rustwinui-engine = { path = "../core" }
+jni = { version = "0.21", default-features = false }
+
+# Media runs on Android only: libwebrtc there needs the app's JavaVM, so the
+# host build (cargo test) leaves it out. Needs LK_CUSTOM_WEBRTC.
+[target.'cfg(target_os = "android")'.dependencies]
+cloche-session = { path = "../session", features = ["media"] }
+cloche-rtc = { path = "../rtc" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[build-dependencies]
+webrtc-sys-build = "0.3.22"
+
+[features]
+# Plain http:// invites to this machine, for the debug APK only (app/build.gradle.kts).
+dev-links = ["rustwinui-engine/dev-links"]

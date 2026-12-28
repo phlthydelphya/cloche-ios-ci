@@ -1,0 +1,4 @@
+module ClocheEngine {
+    header "cloche_engine.h"
+    export *
+}

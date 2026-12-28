@@ -1,0 +1,102 @@
+{
+  "envelopes": [
+    {
+      "fields": {
+        "fid": "FBUWFxgZGhscHR4fICEiIw",
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "kind": "file-hash"
+      },
+      "length": 256,
+      "text": "{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"FBUWFxgZGhscHR4fICEiIw\",\"hash\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"
+    },
+    {
+      "fields": {
+        "fid": "FBUWFxgZGhscHR4fICEiIw",
+        "hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "kind": "file-hash"
+      },
+      "length": 256,
+      "text": "{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"FBUWFxgZGhscHR4fICEiIw\",\"hash\":\"__________________________________________8\"}"
+    },
+    {
+      "fields": {
+        "fid": "FBUWFxgZGhscHR4fICEiIw",
+        "hash": "00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9",
+        "kind": "file-hash"
+      },
+      "length": 256,
+      "text": "{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"FBUWFxgZGhscHR4fICEiIw\",\"hash\":\"AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK-2vcTL0tk\"}"
+    }
+  ],
+  "hashes": [
+    {
+      "hash": "89e3932606f35fe40122f1fef83b84e8626a26620e91abe05012e884f605c051",
+      "n": 16,
+      "seed": 1,
+      "size": 0
+    },
+    {
+      "hash": "66837f1ffef710091373f3eb507b5e579b2ffd5b2c440d112b52f2fd373ca0e0",
+      "n": 16,
+      "seed": 2,
+      "size": 1
+    },
+    {
+      "hash": "8f3e031bc0102a265092d6e6b2f51241a892f083a6ac5be426f57616a3ffec66",
+      "n": 16,
+      "seed": 3,
+      "size": 65536
+    },
+    {
+      "hash": "fcfc60532cbcd13d17fda7feb5dc8fda487180bc61137e058c0387f1d2504716",
+      "n": 16,
+      "seed": 4,
+      "size": 100000
+    },
+    {
+      "hash": "fdf9c13b12cda78a49ab3796cffc93ca69cd4f97be6ae71ddb3a00ec24063453",
+      "n": 32,
+      "seed": 5,
+      "size": 1048577
+    }
+  ],
+  "notice": "Written by the engine. Made-up content only.",
+  "refused": [
+    {
+      "text": "{\"fid\":\"FBUWFxgZGhscHR4fICEiIw\",\"hash\":null,\"kind\":\"file-hash\",\"v\":2}",
+      "why": "no hash"
+    },
+    {
+      "text": "{\"fid\":\"FBUWFxgZGhscHR4fICEiIw\",\"hash\":\"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQ\",\"kind\":\"file-hash\",\"v\":2}",
+      "why": "a hash of 31 bytes"
+    },
+    {
+      "text": "{\"fid\":\"FBUWFxgZGhscHR4fICEiIw\",\"hash\":\"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUF\",\"kind\":\"file-hash\",\"v\":2}",
+      "why": "a hash of 33 bytes"
+    },
+    {
+      "text": "{\"fid\":\"FBUWFxgZGhscHR4fICEiIw\",\"hash\":\"0505050505050505050505050505050505050505050505050505050505050505\",\"kind\":\"file-hash\",\"v\":2}",
+      "why": "a hash in hex"
+    },
+    {
+      "text": "{\"fid\":\"FBUWFxgZGhscHR4fICEiIw\",\"hash\":\"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=\",\"kind\":\"file-hash\",\"v\":2}",
+      "why": "a padded hash"
+    },
+    {
+      "text": "{\"fid\":\"FBUWFxgZGhscHR4fICEiIw\",\"hash\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB\",\"kind\":\"file-hash\",\"v\":2}",
+      "why": "a hash with stray low bits"
+    },
+    {
+      "text": "{\"fid\":\"AQEBAQEBAQEBAQEBAQEB\",\"hash\":\"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU\",\"kind\":\"file-hash\",\"v\":2}",
+      "why": "a short fid"
+    },
+    {
+      "text": "{\"fid\":\"FBUWFxgZGhscHR4fICEiIw\",\"hash\":\"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU\",\"kind\":\"file-hash\",\"to\":\"x\",\"v\":2}",
+      "why": "addressed"
+    },
+    {
+      "text": "{\"fid\":\"FBUWFxgZGhscHR4fICEiIw\",\"hash\":\"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU\",\"kind\":\"file-hash\",\"v\":1}",
+      "why": "an older version"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+[package]
+name = "rustwinui-core-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "C ABI over the shared engine (cloche-session) for the Windows shell. Only unsafe code lives here."
+
+[lib]
+name = "rustwinui_core"          # -> rustwinui_core.dll
+crate-type = ["cdylib", "rlib"]  # rlib lets cargo test call the exports
+doctest = false
+
+[dependencies]
+rustwinui-engine = { path = "../core" }
+cloche-primitives = { path = "../primitives" }
+zeroize = "1.8"
+cloche-session = { path = "../session", optional = true }
+cloche-net = { path = "../net", optional = true }
+serde_json = "1"
+base64 = { version = "0.22", optional = true }
+# The invite link's QR code (the web's share panel): the encoder alone, no images.
+qrcode = { version = "0.15", default-features = false }
+# Live captions, made on the device. In every build and every edition: captions are free.
+# Translation of finished lines is free too, with Firefox Translations models the app installs.
+cloche-captions = { path = "../captions", features = ["moonshine", "bergamot"] }
+# Meeting notes, made on the device from the captions: paid pass only, host turns them on.
+cloche-notes = { path = "../notes", features = ["llama"] }
+
+[target.'cfg(windows)'.dependencies]
+cloche-crypto = { path = "../crypto", optional = true }
+
+# The call (libwebrtc through cloche-rtc), where this build links it: Windows and Linux. Needs
+# LK_CUSTOM_WEBRTC (scripts/fetch-webrtc.sh). Elsewhere the standard build joins rooms without
+# media.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+cloche-session = { path = "../session", optional = true, features = ["media"] }
+cloche-rtc = { path = "../rtc", optional = true }
+# The camera effects (blur, auto light, grain, portrait light, follow, mirror): the web's
+# Auteura engine, on the CPU.
+cloche-effects = { path = "../effects", optional = true }
+
+# One codebase, two builds. "Cloche" ships `standard`; "Cloche for Government"
+# ships `fips` (Windows CNG only; CI bans every other crypto crate in that graph).
+[features]
+default = ["standard"]
+standard = [
+    "cloche-primitives/rustcrypto",
+    "dep:cloche-session",
+    "dep:cloche-net",
+    "dep:cloche-rtc",
+    "dep:cloche-effects",
+    "dep:base64",
+]
+fips = ["cloche-primitives/cng", "dep:cloche-crypto"]
+
+[build-dependencies]
+csbindgen = "1.9"
+
+[dev-dependencies]
+serde_json = "1"

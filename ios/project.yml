@@ -1,0 +1,60 @@
+# XcodeGen spec: `xcodegen generate` in this folder, after build-ios-engine.sh.
+name: Cloche
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Cloche:
+    type: application
+    platform: iOS
+    sources:
+      - Cloche
+    info:
+      path: Cloche/Info.plist
+      properties:
+        CFBundleDisplayName: Cloche
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        NSCameraUsageDescription: Cloche uses the camera so the people in your room can see you.
+        NSMicrophoneUsageDescription: Cloche uses the microphone so the people in your room can hear you.
+        # Keeps a call's sound going behind other apps. No `voip`: that mode needs
+        # CallKit and PushKit, which the app does not use.
+        UIBackgroundModes:
+          - audio
+    dependencies:
+      - framework: build/ClocheEngine.xcframework
+        embed: false
+      # What libwebrtc links (third_party/livekit/webrtc-sys/build.rs, "ios").
+      - sdk: AVFoundation.framework
+      - sdk: AudioToolbox.framework
+      - sdk: CoreAudio.framework
+      - sdk: CoreFoundation.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
+      - sdk: Foundation.framework
+      - sdk: GLKit.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: Network.framework
+      - sdk: OpenGLES.framework
+      - sdk: QuartzCore.framework
+      - sdk: Security.framework
+      - sdk: UIKit.framework
+      - sdk: VideoToolbox.framework
+      - sdk: libc++.tbd
+      - sdk: libiconv.tbd
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.getcloche.cloche
+        MARKETING_VERSION: 1.0.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        # The engine is built for ARM64 only.
+        ARCHS: arm64
+        # Loads the Objective-C categories inside the static libwebrtc.
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -ObjC

@@ -1,0 +1,15 @@
+# Rust
+/target/
+
+# .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+AppPackages/
+BundleArtifacts/
+TestResults/
+*.pfx
+
+# Installers from scripts/package.ps1
+/dist/

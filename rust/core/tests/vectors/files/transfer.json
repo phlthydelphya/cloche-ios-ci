@@ -1,0 +1,153 @@
+{
+ "notice": "Written by the web client. Test keys and made-up content only.",
+ "envelopes": [
+  {
+   "fields": {
+    "kind": "file-hash",
+    "fid": "AAECAwQFBgcICQoLDA0ODw",
+    "hash": "89e3932606f35fe40122f1fef83b84e8626a26620e91abe05012e884f605c051"
+   },
+   "text": "{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"AAECAwQFBgcICQoLDA0ODw\",\"hash\":\"ieOTJgbzX-QBIvH--DuE6GJqJmIOkavgUBLohPYFwFE\"}",
+   "length": 256
+  },
+  {
+   "fields": {
+    "kind": "file-hash",
+    "fid": "AQIDBAUGBwgJCgsMDQ4PEA",
+    "hash": "85839f1db8341fa074813d3b7af79a6d58e1b75a9b85ce3eea0830b3ea6aabef"
+   },
+   "text": "{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"AQIDBAUGBwgJCgsMDQ4PEA\",\"hash\":\"hYOfHbg0H6B0gT07eveabVjht1qbhc4-6ggws-pqq-8\"}",
+   "length": 256
+  }
+ ],
+ "refused": [
+  {
+   "why": "an older version",
+   "text": "{\"v\":1,\"kind\":\"file-hash\",\"fid\":\"AAECAwQFBgcICQoLDA0ODw\",\"hash\":\"hYOfHbg0H6B0gT07eveabVjht1qbhc4-6ggws-pqq-8\"}"
+  },
+  {
+   "why": "addressed",
+   "text": "{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"AAECAwQFBgcICQoLDA0ODw\",\"hash\":\"hYOfHbg0H6B0gT07eveabVjht1qbhc4-6ggws-pqq-8\",\"to\":\"x\"}"
+  },
+  {
+   "why": "an unknown kind",
+   "text": "{\"v\":2,\"kind\":\"file-root\",\"fid\":\"AAECAwQFBgcICQoLDA0ODw\",\"hash\":\"hYOfHbg0H6B0gT07eveabVjht1qbhc4-6ggws-pqq-8\"}"
+  },
+  {
+   "why": "a short fid",
+   "text": "{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"AECAwQFBgcICQoLDA0ODw\",\"hash\":\"hYOfHbg0H6B0gT07eveabVjht1qbhc4-6ggws-pqq-8\"}"
+  },
+  {
+   "why": "no hash",
+   "text": "{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"AAECAwQFBgcICQoLDA0ODw\"}"
+  },
+  {
+   "why": "a hash of 31 bytes",
+   "text": "{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"AAECAwQFBgcICQoLDA0ODw\",\"hash\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"
+  },
+  {
+   "why": "a hash in hex",
+   "text": "{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"AAECAwQFBgcICQoLDA0ODw\",\"hash\":\"85839f1db8341fa074813d3b7af79a6d58e1b75a9b85ce3eea0830b3ea6aabef\"}"
+  },
+  {
+   "why": "a padded hash",
+   "text": "{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"AAECAwQFBgcICQoLDA0ODw\",\"hash\":\"hYOfHbg0H6B0gT07eveabVjht1qbhc4-6ggws-pqq-8=\"}"
+  },
+  {
+   "why": "a list",
+   "text": "[{\"v\":2,\"kind\":\"file-hash\",\"fid\":\"AAECAwQFBgcICQoLDA0ODw\",\"hash\":\"hYOfHbg0H6B0gT07eveabVjht1qbhc4-6ggws-pqq-8\"}]"
+  }
+ ],
+ "hashes": [
+  {
+   "size": 0,
+   "seed": 7,
+   "n": 16,
+   "hash": "89e3932606f35fe40122f1fef83b84e8626a26620e91abe05012e884f605c051"
+  },
+  {
+   "size": 5,
+   "seed": 8,
+   "n": 16,
+   "hash": "85839f1db8341fa074813d3b7af79a6d58e1b75a9b85ce3eea0830b3ea6aabef"
+  },
+  {
+   "size": 65536,
+   "seed": 9,
+   "n": 16,
+   "hash": "76e23f03961df0bcfd2c3e16b1b477554cc21c10addda5c29d39ad569d40dc10"
+  },
+  {
+   "size": 70000,
+   "seed": 10,
+   "n": 16,
+   "hash": "b621036c6a1f4be6511fed40c2f1ac791045551e34c5588368f303c4c5041efc"
+  },
+  {
+   "size": 1048576,
+   "seed": 11,
+   "n": 16,
+   "hash": "c3c4fa71e8fd53dff90c8db8954c7e5222e391f6df3f6cddac72f61e88b676a8"
+  },
+  {
+   "size": 1048577,
+   "seed": 12,
+   "n": 32,
+   "hash": "0232ae9c306d8b5ec3d751ed45a3bd105a21408a9ed14780bf7057180556424b"
+  }
+ ],
+ "nonces": [
+  {
+   "idx": 0,
+   "nonce": "000000000000000000000000"
+  },
+  {
+   "idx": 1,
+   "nonce": "000000000000000000000001"
+  },
+  {
+   "idx": 15,
+   "nonce": "00000000000000000000000f"
+  },
+  {
+   "idx": 256,
+   "nonce": "000000000000000000000100"
+  },
+  {
+   "idx": 1599,
+   "nonce": "00000000000000000000063f"
+  }
+ ],
+ "acks": [
+  {
+   "fields": {
+    "fid": "AQIDBAUGBwgJCgsMDQ4PEA",
+    "next": 0,
+    "limit": 4,
+    "resend": false,
+    "verified": false
+   },
+   "hex": "0102030405060708090a0b0c0d0e0f10000000000000000400"
+  },
+  {
+   "fields": {
+    "fid": "AQIDBAUGBwgJCgsMDQ4PEA",
+    "next": 9,
+    "limit": 25,
+    "resend": true,
+    "verified": false
+   },
+   "hex": "0102030405060708090a0b0c0d0e0f10000000090000001901"
+  },
+  {
+   "fields": {
+    "fid": "AgMEBQYHCAkKCwwNDg8QEQ",
+    "next": 1600,
+    "limit": 1600,
+    "resend": false,
+    "verified": true
+   },
+   "hex": "02030405060708090a0b0c0d0e0f1011000006400000064002"
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+[package]
+name = "cloche-notes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Meeting notes made on the device from the call's captions: who may make them, the transcript in memory, and summaries written by a small local model, shown once when the call ends and then wiped. Nothing here writes to disk or opens a socket."
+
+[dependencies]
+cloche-captions = { path = "../captions" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = "1.8"
+# Runs Qwen3.5-4B on the CPU, with output held to a JSON Schema. llama.cpp is built from source
+# (CMake, a C++ compiler and libclang for its bindings).
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["common"], optional = true }
+
+[features]
+llama = ["dep:llama-cpp-2"]

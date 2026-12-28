@@ -1,0 +1,22 @@
+[package]
+name = "cloche-rtc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "libwebrtc media with every encoded frame through the SFrame authority."
+
+[dependencies]
+rustwinui-engine = { path = "../core" }
+cloche-primitives = { path = "../primitives" }
+# LiveKit's binding, vendored with the Cloche frame-transform patch
+# (third_party/livekit/README.md). Needs LK_CUSTOM_WEBRTC at build time.
+libwebrtc = { path = "../../third_party/livekit/libwebrtc" }
+# The self-test call (src/selftest.rs); libwebrtc already depends on tokio.
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+# Each receive mid's video frames, merged for the sink (call.rs); libwebrtc uses it too.
+tokio-stream = "0.1"
+zeroize = "1.8"
+
+[dev-dependencies]
+cloche-primitives = { path = "../primitives", features = ["rustcrypto"] }

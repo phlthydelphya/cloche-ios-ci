@@ -1,0 +1,76 @@
+name: ios-build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/ios-scaffold]
+    paths:
+      - ios/**
+      - rust/**
+      - third_party/**
+      - scripts/fetch-webrtc.sh
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/ios-build.yml
+
+# Least privilege: CI only reads the repository.
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - run: brew install xcodegen
+      - run: ios/build-ios-engine.sh
+      - run: xcodegen generate
+        working-directory: ios
+      - name: Build for the simulator
+        working-directory: ios
+        run: >-
+          xcodebuild -project Cloche.xcodeproj -scheme Cloche
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build
+      # Unsigned, so it cannot be installed: it proves the device slice links.
+      - name: Build for a device
+        working-directory: ios
+        run: >-
+          xcodebuild -project Cloche.xcodeproj -scheme Cloche
+          -destination 'generic/platform=iOS'
+          -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build
+      - name: Run the engine checks in a simulator
+        working-directory: ios
+        run: |
+          udid="$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              if "iOS" in runtime:
+                  for d in devices:
+                      if d["name"].startswith("iPhone"):
+                          print(d["udid"]); sys.exit()
+          sys.exit("no iPhone simulator")
+          ')"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" build/sim/Build/Products/Debug-iphonesimulator/Cloche.app
+          xcrun simctl launch --console-pty "$udid" app.getcloche.cloche > build/launch.log 2>&1 &
+          for _ in $(seq 60); do
+            grep -q CLOCHE_CHECK build/launch.log && break
+            sleep 2
+          done
+          cat build/launch.log
+          xcrun simctl terminate "$udid" app.getcloche.cloche || true
+          grep -q 'CLOCHE_CHECK engine=true media=true' build/launch.log
+
+      # Signing and TestFlight, once there is an Apple Developer account. Keep
+      # every value in repository (or Codemagic) secrets, never in this file:
+      #   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8   App Store Connect API key
+      #   APPLE_TEAM_ID                           DEVELOPMENT_TEAM for xcodebuild
+      # Then: `xcodebuild archive` for generic/platform=iOS, followed by
+      # `xcodebuild -exportArchive` with an ExportOptions.plist (method
+      # app-store-connect, destination upload) and -allowProvisioningUpdates.

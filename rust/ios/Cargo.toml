@@ -1,0 +1,24 @@
+[package]
+name = "cloche-ios"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "C ABI over the engine for the iOS app (ios/)."
+
+[lib]
+name = "cloche_ios"              # -> libcloche_ios.a
+crate-type = ["staticlib", "rlib"]  # rlib lets cargo test the plain functions
+doctest = false
+
+[dependencies]
+cloche-session = { path = "../session" }
+cloche-mls = { path = "../mls" }
+cloche-primitives = { path = "../primitives", features = ["rustcrypto"] }
+
+# Media runs on iOS only, so the host build (cargo test) leaves libwebrtc out.
+# Needs LK_CUSTOM_WEBRTC.
+[target.'cfg(target_os = "ios")'.dependencies]
+cloche-session = { path = "../session", features = ["media"] }
+cloche-rtc = { path = "../rtc" }
+tokio = { version = "1", features = ["rt-multi-thread"] }

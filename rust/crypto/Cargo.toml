@@ -1,0 +1,15 @@
+[package]
+name = "cloche-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Every crypto operation Cloche runs, done by Windows CNG (FIPS 140-3 validated). No other crypto crate may appear here."
+
+# Windows CNG only: the crate is empty on other systems.
+[target.'cfg(windows)'.dependencies]
+zeroize = "1.8"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+] }
