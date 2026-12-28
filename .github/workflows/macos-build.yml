@@ -36,6 +36,12 @@ jobs:
           key: mac-engine-${{ hashFiles('rust/**', 'third_party/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/fetch-webrtc.sh', 'macos/build-macos-engine.sh') }}
       - name: Engine host tests (the C ABI's plain functions)
         run: cargo test --locked -p cloche-ios
+      # How the call picks a mic and speaker by name on a Mac (rust/rtc pick_device).
+      - name: Engine device-pick tests
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          export LK_CUSTOM_WEBRTC="$(scripts/fetch-webrtc.sh aarch64-apple-darwin)"
+          cargo test --locked -p cloche-rtc --lib -- devices_by_name a_windows_device index_guids
       - run: brew install xcodegen
       - if: steps.engine.outputs.cache-hit != 'true'
         run: macos/build-macos-engine.sh

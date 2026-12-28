@@ -137,14 +137,22 @@ struct SettingsView: View {
                     EffectsPanel()
                 }
                 Section("Sound") {
-                    Text("Cloche uses the microphone and speakers chosen in System Settings, with echo cancelling and noise reduction on.")
+                    Picker("Microphone", selection: $model.micUID) {
+                        Text("The Mac's own choice").tag("")
+                        ForEach(AudioDevices.inputs()) { Text($0.name).tag($0.uid) }
+                    }
+                    Picker("Speakers", selection: $model.speakerUID) {
+                        Text("The Mac's own choice").tag("")
+                        ForEach(AudioDevices.outputs()) { Text($0.name).tag($0.uid) }
+                    }
+                    Text("Calls use echo cancelling and noise reduction. A device you unplug falls back to the Mac's own choice in System Settings.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     HStack {
+                        Button("Play a Test Sound") { model.testSound() }
                         Button("Open Sound Settings…") {
                             if let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") { NSWorkspace.shared.open(url) }
                         }
-                        Button("Play a Test Sound") { NSSound(named: "Glass")?.play() }
                     }
                 }
             }

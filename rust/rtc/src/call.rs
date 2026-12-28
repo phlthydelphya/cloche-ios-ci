@@ -827,12 +827,31 @@ pub fn find_device(guids: &[String], id: &str) -> Option<u16> {
         .and_then(|i| u16::try_from(i).ok())
 }
 
+/// The audio module's index for `id`: by GUID as [`find_device`], or, for an id
+/// written `name:<device name>`, by name. macOS's audio module gives its devices
+/// no GUIDs, so the Mac app names them, as Core Audio does; the last device of
+/// that name is taken, since the module also lists the system default first.
+pub fn pick_device(guids: &[String], names: &[String], id: &str) -> Option<u16> {
+    find_device(guids, id).or_else(|| {
+        let name = id.strip_prefix("name:")?;
+        if name.is_empty() {
+            return None;
+        }
+        names
+            .iter()
+            .rposition(|n| n == name)
+            .and_then(|i| u16::try_from(i).ok())
+    })
+}
+
 fn use_device(factory: &PeerConnectionFactory, side: Side, id: &str) {
     let (count, mic) = match side {
         Side::Mic => (factory.recording_devices(), true),
         Side::Speaker => (factory.playout_devices(), false),
     };
-    let guids: Vec<String> = (0..u16::try_from(count).unwrap_or(0))
+    let indices = 0..u16::try_from(count).unwrap_or(0);
+    let guids: Vec<String> = indices
+        .clone()
         .map(|i| {
             if mic {
                 factory.recording_device_guid(i)
@@ -841,7 +860,20 @@ fn use_device(factory: &PeerConnectionFactory, side: Side, id: &str) {
             }
         })
         .collect();
-    let index = find_device(&guids, id);
+    let names: Vec<String> = if id.starts_with("name:") {
+        indices
+            .map(|i| {
+                if mic {
+                    factory.recording_device_name(i)
+                } else {
+                    factory.playout_device_name(i)
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let index = pick_device(&guids, &names, id);
     let running = if mic {
         factory.recording_is_initialized()
     } else {
@@ -941,7 +973,21 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::find_device;
+    use super::{find_device, pick_device};
+
+    #[test]
+    fn devices_by_name_take_the_last_match() {
+        let names: Vec<String> = ["MacBook Pro Microphone", "MacBook Pro Microphone", "USB Mic"]
+            .map(String::from)
+            .to_vec();
+        let guids = vec![String::new(); 3];
+        assert_eq!(pick_device(&guids, &names, "name:MacBook Pro Microphone"), Some(1));
+        assert_eq!(pick_device(&guids, &names, "name:USB Mic"), Some(2));
+        assert_eq!(pick_device(&guids, &names, "name:"), None);
+        assert_eq!(pick_device(&guids, &names, "name:Gone"), None);
+        assert_eq!(pick_device(&guids, &names, "USB Mic"), None);
+        assert_eq!(pick_device(&guids, &names, ""), None);
+    }
 
     #[test]
     fn a_windows_device_path_finds_its_endpoint() {

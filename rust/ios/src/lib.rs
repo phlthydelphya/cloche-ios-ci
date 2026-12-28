@@ -862,6 +862,26 @@ pub unsafe extern "C" fn cloche_door_reduce_noise(handle: *const Door, on: bool)
     })
 }
 
+/// The call's mic and speaker: the platform's ids, or on macOS `name:` and the
+/// device's name; empty for the system's default. Takes effect at once in a
+/// running call, and on every join after.
+///
+/// # Safety
+/// `handle` is null or a live door; `mic` and `speaker` are null or
+/// NUL-terminated strings.
+#[no_mangle]
+pub unsafe extern "C" fn cloche_door_audio_devices(
+    handle: *const Door,
+    mic: *const c_char,
+    speaker: *const c_char,
+) {
+    guard((), || {
+        if let Some(d) = door(handle) {
+            d.use_audio_devices(text(mic).unwrap_or(""), text(speaker).unwrap_or(""));
+        }
+    })
+}
+
 /// While waiting: the camera through the peephole, or status only.
 ///
 /// # Safety

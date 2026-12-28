@@ -55,6 +55,18 @@ struct ReadyView: View {
                         }
                     }
                     Toggle("Microphone", isOn: $model.micOn)
+                    if inputs.count > 1 {
+                        Picker("Which microphone", selection: $model.micUID) {
+                            Text("The Mac's own choice").tag("")
+                            ForEach(inputs) { Text($0.name).tag($0.uid) }
+                        }
+                    }
+                    if outputs.count > 1 {
+                        Picker("Speakers", selection: $model.speakerUID) {
+                            Text("The Mac's own choice").tag("")
+                            ForEach(outputs) { Text($0.name).tag($0.uid) }
+                        }
+                    }
                     if !host {
                         Toggle("Show the host a small picture while you knock", isOn: $model.peekWhileKnocking)
                     }
@@ -62,7 +74,7 @@ struct ReadyView: View {
                 .formStyle(.grouped)
                 .scrollContentBackground(.hidden)
                 .scrollDisabled(true)
-                .frame(maxWidth: 380, maxHeight: host ? 190 : 230)
+                .frame(maxWidth: 380, maxHeight: host ? 280 : 320)
                 Text("Only you see this. You can go in with your camera and mic resting.")
                     .font(.callout)
                     .foregroundStyle(Cl.inkSoft)
@@ -86,9 +98,12 @@ struct ReadyView: View {
             guard !rendering else { return }
             _ = await MacCamera.askAccess()
             model.camera.start()
-            meter.start()
+            meter.start(device: model.chosenMic?.id)
         }
     }
+
+    private var inputs: [AudioDevice] { rendering ? [] : AudioDevices.inputs() }
+    private var outputs: [AudioDevice] { rendering ? [] : AudioDevices.outputs() }
 
     private var roomLine: String {
         let name = Engine.roomName(link)

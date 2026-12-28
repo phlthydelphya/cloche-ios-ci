@@ -87,3 +87,19 @@ final class SharedLayoutTests: XCTestCase {
         XCTAssertEqual(thisDevice, "Mac")
     }
 }
+
+/// The Mac's microphones and speakers, as Core Audio lists them.
+@MainActor
+final class AudioDeviceTests: XCTestCase {
+    func testDevicesHaveIdsAndNames() {
+        for device in AudioDevices.inputs() + AudioDevices.outputs() {
+            XCTAssertFalse(device.uid.isEmpty)
+            XCTAssertEqual(device.engineID, "name:" + device.name)
+        }
+    }
+
+    func testAGoneDeviceIsNoChoice() {
+        XCTAssertNil(AudioDevices.find("", in: AudioDevices.inputs()))
+        XCTAssertNil(AudioDevices.find("not-a-device", in: AudioDevices.outputs()))
+    }
+}

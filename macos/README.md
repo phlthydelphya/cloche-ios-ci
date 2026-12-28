@@ -44,6 +44,9 @@ other Cloche app, with the iPhone app's features.
   speak, co-host, send to the waiting room, ask to leave. Hosts can end the room for everyone.
 - Screen sharing through ScreenCaptureKit and macOS's own picker, with the shared app's sound.
 - Capture protection keeps Cloche's windows out of screenshots and recordings.
+- The microphone and speakers for calls, chosen in Settings or while getting ready
+  (`cloche_door_audio_devices`, by name, as macOS's audio module gives no device ids), with a
+  test sound through the chosen speakers and the mic meter on the chosen mic.
 - Knock and message alerts while Cloche is in the background, saying who and never what.
 - Mac conventions: a Room menu with keyboard shortcuts, Paste Invite Link (⇧⌘V), Help with the
   tour, a Settings window (General, Camera and Sound, Privacy, Hosting, About), SF Symbols, App
@@ -54,8 +57,6 @@ Layout and FileShare.
 
 ## Not built yet
 
-- Choosing the microphone and speakers inside Cloche: the engine uses the Mac's own choices in
-  System Settings (the C ABI has no device ids for Apple yet).
 - Remote video is copied to images on the main thread at 24 a second; a Metal path is the next
   step for large rooms.
 - Signing, notarizing and a `.dmg`: these need an Apple Developer account and its secrets.

@@ -1,5 +1,7 @@
 import AppKit
+import AudioToolbox
 import AVFoundation
+import CoreAudio
 import UserNotifications
 
 /// Telling the person about the room while Cloche isn't the app in front: a knock at the door
@@ -51,12 +53,19 @@ final class MicMeter: ObservableObject {
     @Published private(set) var level: Double = 0
     private var engine: AVAudioEngineBox?
 
-    func start() {
+    func start(device: AudioDeviceID? = nil) {
         guard engine == nil else { return }
         let box = AVAudioEngineBox { [weak self] level in
             Task { @MainActor in self?.level = level }
         }
-        engine = box.start() ? box : nil
+        engine = box.start(device: device) ? box : nil
+    }
+
+    /// Moves a running meter to another mic.
+    func restart(device: AudioDeviceID?) {
+        guard engine != nil else { return }
+        stop()
+        start(device: device)
     }
 
     func stop() {
@@ -73,8 +82,12 @@ final class AVAudioEngineBox: @unchecked Sendable {
 
     init(report: @escaping (Double) -> Void) { self.report = report }
 
-    func start() -> Bool {
+    func start(device: AudioDeviceID?) -> Bool {
         let input = engine.inputNode
+        if var id = device, let unit = input.audioUnit {
+            AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                                 &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+        }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return false }
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [report] buffer, _ in

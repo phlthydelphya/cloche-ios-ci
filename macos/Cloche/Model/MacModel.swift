@@ -113,6 +113,9 @@ final class MacModel: ObservableObject {
             if let data = try? JSONEncoder().encode(effects) { defaults.set(data, forKey: Keys.effects) }
         }
     }
+    /// The microphone and speakers for calls, by Core Audio uid; empty for the Mac's own choice.
+    @Published var micUID: String { didSet { defaults.set(micUID, forKey: Keys.mic); useAudio(); meter.restart(device: chosenMic?.id) } }
+    @Published var speakerUID: String { didSet { defaults.set(speakerUID, forKey: Keys.speaker); useAudio() } }
     @Published var cameraID: String {
         didSet {
             defaults.set(cameraID, forKey: Keys.camera)
@@ -136,7 +139,7 @@ final class MacModel: ObservableObject {
     private enum Keys {
         static let server = "host_server", pass = "beta_pass", passOrigin = "beta_pass_origin", seenWelcome = "seen_welcome"
         static let protect = "secure", peek = "peek_while_knocking", deterrence = "capture_deterrence"
-        static let effects = "camera_effects", camera = "camera_id"
+        static let effects = "camera_effects", camera = "camera_id", mic = "mic_uid", speaker = "speaker_uid"
     }
 
     /// The model for the window; `screen` sets where a screenshot starts.
@@ -149,6 +152,8 @@ final class MacModel: ObservableObject {
         askNoCapture = d.bool(forKey: Keys.deterrence)
         effects = d.data(forKey: Keys.effects).flatMap { try? JSONDecoder().decode(CameraEffects.self, from: $0) } ?? CameraEffects()
         cameraID = d.string(forKey: Keys.camera) ?? ""
+        micUID = d.string(forKey: Keys.mic) ?? ""
+        speakerUID = d.string(forKey: Keys.speaker) ?? ""
         let held = DoorHolder()
         self.held = held
         files = FileShare(door: { held.door })
@@ -289,6 +294,7 @@ final class MacModel: ObservableObject {
         )
         self.door = door
         held.door = door
+        useAudio()
         if !peekWhileKnocking { door.peepholePreview(false) }
         camera.door = door
         if cameraOn { camera.start() }
@@ -450,6 +456,22 @@ final class MacModel: ObservableObject {
 
     private func sendDevices() {
         door?.devices(camera: cameraOn && MacCamera.available, mic: micOn)
+    }
+
+    /// The chosen mic and speaker, while they are still plugged in.
+    var chosenMic: AudioDevice? { AudioDevices.find(micUID, in: AudioDevices.inputs()) }
+    var chosenSpeaker: AudioDevice? { AudioDevices.find(speakerUID, in: AudioDevices.outputs()) }
+
+    /// Tells the call which mic and speaker to use; one that is gone falls back to the Mac's own.
+    private func useAudio() {
+        door?.useAudioDevices(mic: chosenMic?.engineID ?? "", speaker: chosenSpeaker?.engineID ?? "")
+    }
+
+    /// A short sound through the chosen speakers.
+    func testSound() {
+        guard let sound = NSSound(named: "Glass")?.copy() as? NSSound else { return }
+        if let uid = chosenSpeaker?.uid { sound.playbackDeviceIdentifier = uid }
+        sound.play()
     }
 
     func raiseHand() { door?.raiseHand(!handUp) }

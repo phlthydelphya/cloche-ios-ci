@@ -75,6 +75,9 @@ void cloche_door_tone(const ClocheDoor *door, const char *tone);
 void cloche_door_set_away(const ClocheDoor *door, bool away);
 void cloche_door_hear_room(const ClocheDoor *door, bool on);
 void cloche_door_reduce_noise(const ClocheDoor *door, bool on);
+/* The call's mic and speaker: platform ids, or on macOS "name:" and the device's
+ * name; empty for the system's default. */
+void cloche_door_audio_devices(const ClocheDoor *door, const char *mic, const char *speaker);
 void cloche_door_peephole_preview(const ClocheDoor *door, bool on);
 void cloche_door_peek_image(const ClocheDoor *door, const uint8_t *jpeg, size_t len);
 uint64_t cloche_door_frames_opened(const ClocheDoor *door);

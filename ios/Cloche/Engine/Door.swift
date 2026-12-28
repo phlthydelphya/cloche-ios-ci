@@ -276,6 +276,9 @@ final class Door: @unchecked Sendable {
 
     func reduceNoise(_ on: Bool) { live(()) { cloche_door_reduce_noise($0, on) } }
 
+    /// The call's mic and speaker (`name:` and a device's name on a Mac); empty for the default.
+    func useAudioDevices(mic: String, speaker: String) { live(()) { cloche_door_audio_devices($0, mic, speaker) } }
+
     func framesOpened() -> UInt64 { live(0) { cloche_door_frames_opened($0) } }
 
     func micLevel() -> Double? {
