@@ -38,6 +38,9 @@ targets:
         group: Shared
       - path: ../ios/Cloche/Engine/Translating.swift
         group: Shared
+      # The resampler films use for their sound.
+      - path: ../ios/Shared/ShareSound.swift
+        group: Shared
     entitlements:
       path: Cloche/Cloche.entitlements
       properties:
