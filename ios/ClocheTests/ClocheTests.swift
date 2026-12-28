@@ -48,7 +48,7 @@ final class RoomEventTests: XCTestCase {
     }
 
     func testKnocksAndThePeephole() {
-        let seen = ["ama", "Ama", "0", "0", "1", "1", "0", "1", "0", "aGk="].joined(separator: p)
+        let seen = ["ada", "Ada", "0", "0", "1", "1", "0", "1", "0", "aGk="].joined(separator: p)
         let blind = ["bo", "", "1", "1", "0"].joined(separator: p)
         guard case .knocks(let w) = RoomEvent.parse(["knocks", seen, blind].joined(separator: f)) else { return XCTFail("not knocks") }
         XCTAssertEqual(w.count, 2)
@@ -92,8 +92,8 @@ final class WordsAndShapesTests: XCTestCase {
     }
 
     func testInitials() {
-        XCTAssertEqual(initials("ama"), "AM")
-        XCTAssertEqual(initials("Ama Owusu"), "AO")
+        XCTAssertEqual(initials("ada"), "AD")
+        XCTAssertEqual(initials("Ada Owusu"), "AO")
         XCTAssertEqual(initials("  "), "?")
     }
 
@@ -186,7 +186,7 @@ final class EngineTests: XCTestCase {
 
     func testAWalkWithABadInviteEnds() {
         let ended = expectation(description: "ended")
-        _ = Door.open(link: "https://example.org/", name: "Ama", call: false, camera: false, cameraOn: false, micOn: false, quiet: true,
+        _ = Door.open(link: "https://example.org/", name: "Ada", call: false, camera: false, cameraOn: false, micOn: false, quiet: true,
                       host: nil, betaPass: nil, tone: nil, onStep: { _ in }, onRoom: { _ in }) { end in
             XCTAssertEqual(end, .badInvite)
             ended.fulfill()

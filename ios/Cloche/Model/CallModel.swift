@@ -856,7 +856,7 @@ final class CallModel: ObservableObject {
         setup.camera = false
         let you = Person(id: "you", name: "Alex", you: true, host: true, hand: false, camera: false, mic: true, tone: seatTone)
         if kind.contains("table") {
-            roomName = "Sunday supper"
+            roomName = "Book club"
             people = [
                 you,
                 Person(id: "ada", name: "Ada", you: false, host: false, hand: false, camera: false, mic: true),

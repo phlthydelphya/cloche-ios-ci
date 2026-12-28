@@ -906,9 +906,9 @@ mod tests {
 
     #[test]
     fn room_names_are_cleaned_and_carried() {
-        let clean = taken(unsafe { cloche_clean_room_name(c("  Sunday\nsupper  ").as_ptr()) });
+        let clean = taken(unsafe { cloche_clean_room_name(c("  Book\nclub  ").as_ptr()) });
         assert!(!clean.contains('\n'));
-        assert!(clean.contains("Sunday"));
+        assert!(clean.contains("Book"));
         assert_eq!(taken(unsafe { cloche_room_name(c("").as_ptr()) }), "");
     }
 
@@ -920,8 +920,8 @@ mod tests {
         unsafe {
             assert_eq!(cloche_door_say(d, c("hello").as_ptr()), SAY_NOT_IN_ROOM);
             assert!(!cloche_door_hand(d, true));
-            assert!(!cloche_door_answer(d, c("ama").as_ptr(), 0));
-            assert!(!cloche_door_answer(d, c("ama").as_ptr(), 7));
+            assert!(!cloche_door_answer(d, c("ada").as_ptr(), 0));
+            assert!(!cloche_door_answer(d, c("ada").as_ptr(), 7));
             assert!(!cloche_door_direct(
                 d,
                 c("lock_room").as_ptr(),
@@ -980,7 +980,7 @@ mod tests {
             cloche_door_enter(
                 d,
                 c("https://example.org/").as_ptr(),
-                c("Ama").as_ptr(),
+                c("Ada").as_ptr(),
                 none,
                 on_step,
                 on_room,
@@ -992,7 +992,7 @@ mod tests {
             cloche_door_enter(
                 d,
                 std::ptr::null(),
-                c("Ama").as_ptr(),
+                c("Ada").as_ptr(),
                 none,
                 on_step,
                 on_room,
@@ -1005,7 +1005,7 @@ mod tests {
 
     #[test]
     fn levels_read_as_lines() {
-        let levels = [("ama".to_owned(), 0.5), ("bo".to_owned(), 0.0)];
-        assert_eq!(levels_text(&levels), "ama 0.500\nbo 0.000");
+        let levels = [("ada".to_owned(), 0.5), ("bo".to_owned(), 0.0)];
+        assert_eq!(levels_text(&levels), "ada 0.500\nbo 0.000");
     }
 }

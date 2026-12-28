@@ -439,7 +439,7 @@ mod tests {
         let people = RoomEvent::People(vec![
             Person {
                 id: "me".into(),
-                name: Some("Ama".into()),
+                name: Some("Ada".into()),
                 you: true,
                 host: false,
                 camera: Some(true),
@@ -462,7 +462,7 @@ mod tests {
         ]);
         assert_eq!(
             shown(&people),
-            "people\u{1F}me\u{1E}Ama\u{1E}1\u{1E}0\u{1E}1\u{1E}1\u{1E}0\u{1E}mint-tea\u{1E}1\u{1F}h\u{1E}\u{1E}0\u{1E}1\u{1E}0\u{1E}\u{1E}\u{1E}\u{1E}0"
+            "people\u{1F}me\u{1E}Ada\u{1E}1\u{1E}0\u{1E}1\u{1E}1\u{1E}0\u{1E}mint-tea\u{1E}1\u{1F}h\u{1E}\u{1E}0\u{1E}1\u{1E}0\u{1E}\u{1E}\u{1E}\u{1E}0"
         );
         let msg = RoomEvent::Message {
             key: "k".into(),
@@ -535,7 +535,7 @@ mod tests {
             shown(&RoomEvent::Knocks(vec![
                 Waiting {
                     id: "g1".into(),
-                    name: Some("Ama".into()),
+                    name: Some("Ada".into()),
                     returning: false,
                     busy: true,
                     peek: None,
@@ -561,7 +561,7 @@ mod tests {
                     })),
                 },
             ])),
-            "knocks\u{1F}g1\u{1E}Ama\u{1E}0\u{1E}1\u{1E}\u{1F}g2\u{1E}\u{1E}1\u{1E}0\u{1E}0\
+            "knocks\u{1F}g1\u{1E}Ada\u{1E}0\u{1E}1\u{1E}\u{1F}g2\u{1E}\u{1E}1\u{1E}0\u{1E}0\
              \u{1F}g3\u{1E}Bo\u{1E}0\u{1E}0\u{1E}1\u{1E}1\u{1E}0\u{1E}1\u{1E}0\u{1E}/9g="
         );
         assert_eq!(

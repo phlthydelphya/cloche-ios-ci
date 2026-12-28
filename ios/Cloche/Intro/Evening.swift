@@ -10,26 +10,26 @@ import SwiftUI
 
 /// The six parts of One evening, each with its ground, ink, thread colour and the evening's clock.
 enum Part: Int, CaseIterable {
-    case chair, open, knock, code, supper, gone
+    case welcome, open, knock, code, evening, gone
 
     var ground: Color {
         switch self {
-        case .chair: return Cl.whippedCream
+        case .welcome: return Cl.whippedCream
         case .open: return Cl.cream
         case .knock: return Cl.limoncello
         case .code: return Cl.tangerine
-        case .supper: return Cl.avocado
+        case .evening: return Cl.avocado
         case .gone: return Cl.aubergine
         }
     }
 
     var ink: Color { dark ? Cl.whippedCream : Cl.chocolate }
-    var dark: Bool { self == .supper || self == .gone }
+    var dark: Bool { self == .evening || self == .gone }
 
     var thread: Color {
         switch self {
         case .code: return Cl.chocolate
-        case .supper, .gone: return Cl.tangerine
+        case .evening, .gone: return Cl.tangerine
         default: return Cl.burntTangerine
         }
     }
@@ -38,7 +38,7 @@ enum Part: Int, CaseIterable {
 
     var title: String {
         [
-            "Pull up\na chair.", "You open a room.", "Ama\nknocks.", "Read it to each other.",
+            "Come\non in.", "You open a room.", "Ada\nknocks.", "Read it to each other.",
             "Stay as long as you like.", "Everyone steps out, and the room is gone.",
         ][rawValue]
     }
@@ -56,7 +56,7 @@ enum Part: Int, CaseIterable {
     }
 
     var action: String {
-        ["Start the evening", "Open the room", "Let Ama in to go on.", "They match", "Step out", "Open your first room"][rawValue]
+        ["Start the evening", "Open the room", "Let Ada in to go on.", "They match", "Step out", "Open your first room"][rawValue]
     }
 
     /// Where the thread's wave stops, in the boards' 244-unit thread.
@@ -126,8 +126,8 @@ struct EveningView: View {
     private var words: some View {
         VStack(alignment: part == .code ? .center : .leading, spacing: 16) {
             Text(part.title)
-                .font(.clFixed(part == .chair ? 60 : 44))
-                .tracking(-0.02 * (part == .chair ? 60 : 44))
+                .font(.clFixed(part == .welcome ? 60 : 44))
+                .tracking(-0.02 * (part == .welcome ? 60 : 44))
                 .lineSpacing(-6)
                 .multilineTextAlignment(part == .code ? .center : .leading)
                 .accessibilityAddTraits(.isHeader)
@@ -142,12 +142,12 @@ struct EveningView: View {
         .padding(.top, 8)
     }
 
-    /// Open's field: the room's name, Sunday supper, with the caret after it. Shown, not typed in.
+    /// Open's field: the room's name, Book club, with the caret after it. Shown, not typed in.
     private var roomName: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Name the room").font(.cl(.callout, .bold)).foregroundStyle(Cl.chocolate)
             HStack(spacing: 4) {
-                Text("Sunday supper").font(.clFixed(26)).foregroundStyle(Cl.chocolate)
+                Text("Book club").font(.clFixed(26)).foregroundStyle(Cl.chocolate)
                 RoundedRectangle(cornerRadius: 2).fill(Cl.burntTangerine).frame(width: 3, height: 28)
             }
             .padding(.horizontal, 24)
@@ -192,7 +192,7 @@ struct EveningView: View {
                 storyButton(
                     part.action,
                     fill: part == .code ? Cl.chocolate : Cl.tangerine,
-                    words: part == .code ? Cl.whippedCream : part == .supper ? Cl.nightChocolate : Cl.chocolate,
+                    words: part == .code ? Cl.whippedCream : part == .evening ? Cl.nightChocolate : Cl.chocolate,
                     action: next
                 )
             }
@@ -367,11 +367,11 @@ struct SceneView: View {
     var body: some View {
         Group {
             switch part {
-            case .chair: ChairScene()
+            case .welcome: WelcomeScene()
             case .open: OpenScene()
             case .knock: KnockScene(onLetIn: onLetIn)
             case .code: CodeScene()
-            case .supper: SupperScene()
+            case .evening: EveningScene()
             case .gone: GoneScene()
             }
         }
@@ -380,7 +380,7 @@ struct SceneView: View {
 }
 
 /// Part 1: the sun comes up behind the line, the plate pops on, and the lid lifts.
-private struct ChairScene: View {
+private struct WelcomeScene: View {
     private let line = SVGPath.parse("M600 612H1270")
     private let lid = lidPath(900, 522)
 
@@ -438,7 +438,7 @@ private struct OpenScene: View {
     }
 }
 
-/// The boards' knock, `t` seconds in: Ama comes in from the left, then two knocks.
+/// The boards' knock, `t` seconds in: Ada comes in from the left, then two knocks.
 func knockAt(_ t: Double) -> (x: Double, alpha: Double) {
     let p = min(max(t / 0.9, 0), 1)
     let frames: [(Double, Double)] = [(0, -90), (0.5, 0), (0.65, 14), (0.78, 0), (0.9, 10), (1, 0)]
@@ -452,7 +452,7 @@ func knockAt(_ t: Double) -> (x: Double, alpha: Double) {
     return (0, 1)
 }
 
-/// Part 3: Ama comes to the door and knocks. Let in is the real button: the story goes on only
+/// Part 3: Ada comes to the door and knocks. Let in is the real button: the story goes on only
 /// once you let her in. Not now and Not today are shown, not used.
 private struct KnockScene: View {
     let onLetIn: () -> Void
@@ -474,7 +474,7 @@ private struct KnockScene: View {
                     .accessibilityHidden(true)
                     ZStack {
                         PersonShape.cookie.fill(Cl.tangerine).padding(104 * 3 / 106)
-                        Text("Ama").font(.clFixed(29)).foregroundStyle(Cl.chocolate)
+                        Text("Ada").font(.clFixed(29)).foregroundStyle(Cl.chocolate)
                     }
                     .opacity(k.alpha)
                     .offset(x: k.x)
@@ -483,13 +483,13 @@ private struct KnockScene: View {
                     Text("You").font(.clFixed(19)).foregroundStyle(Cl.chocolate).pop(you).placed(188, 62, 64, 64)
                         .accessibilityHidden(true)
                     VStack(spacing: 10) {
-                        Text("Ama is at the door").font(.clFixed(15)).foregroundStyle(Cl.chocolate)
+                        Text("Ada is at the door").font(.clFixed(15)).foregroundStyle(Cl.chocolate)
                         Button(action: onLetIn) {
                             Text("Let in").font(.clFixed(17)).foregroundStyle(Cl.chocolate)
                                 .frame(width: 200, height: 56).background(Capsule().fill(Cl.tangerine))
                         }
                         .buttonStyle(PressStyle())
-                        .accessibilityLabel("Let Ama in")
+                        .accessibilityLabel("Let Ada in")
                         HStack(spacing: 8) {
                             Text("Not now").font(.clFixed(15)).foregroundStyle(Cl.chocolate)
                                 .frame(width: 96, height: 46).background(UnevenRect(tl: 23, tr: 10, br: 10, bl: 23).fill(Cl.whippedCream))
@@ -507,7 +507,7 @@ private struct KnockScene: View {
     }
 }
 
-/// Part 4: you and Ama at either end of your room code.
+/// Part 4: you and Ada at either end of your room code.
 private struct CodeScene: View {
     private let ground = SVGPath.parse("M-10 262H370")
     private let stem = SVGPath.parse("M180 262V240")
@@ -517,7 +517,7 @@ private struct CodeScene: View {
         Fitted(w: 360, h: 280, maxScale: 1.3) {
             SceneClock(length: 1.6) { t in
                 let you = span(t, 0.4, 0.6, .spring)
-                let ama = span(t, 0.55, 0.6, .spring)
+                let ada = span(t, 0.55, 0.6, .spring)
                 let code = span(t, 0.6, 0.6, .glide)
                 ZStack(alignment: .topLeading) {
                     Canvas { ctx, _ in
@@ -526,10 +526,10 @@ private struct CodeScene: View {
                         ctx.traced(ring, span(t, 0.5, 1.1, .glide), Cl.chocolate, 4)
                         ctx.fill(Path(roundedRect: CGRect(x: 16, y: 50, width: 328, height: 180), cornerRadius: 90), with: .color(Cl.chocolate))
                         ctx.blob(.sunny, Cl.pistachio, 24, 102, 76, grow: popGrow(you), turn: popTurn(you), alpha: you)
-                        ctx.blob(.cookie, Cl.tangerine, 260, 102, 76, grow: popGrow(ama), turn: popTurn(ama), alpha: ama)
+                        ctx.blob(.cookie, Cl.tangerine, 260, 102, 76, grow: popGrow(ada), turn: popTurn(ada), alpha: ada)
                     }
                     Text("You").font(.clFixed(21)).foregroundStyle(Cl.chocolate).pop(you).placed(24, 102, 76, 76)
-                    Text("Ama").font(.clFixed(21)).foregroundStyle(Cl.chocolate).pop(ama).placed(260, 102, 76, 76)
+                    Text("Ada").font(.clFixed(21)).foregroundStyle(Cl.chocolate).pop(ada).placed(260, 102, 76, 76)
                     VStack(spacing: 0) {
                         ForEach(["41902  77315", "06284  59937"], id: \.self) { row in
                             Text(row).font(.clFixed(21)).monospacedDigit().foregroundStyle(Cl.whippedCream).fixedSize()
@@ -544,8 +544,8 @@ private struct CodeScene: View {
     }
 }
 
-/// Part 5: the room in the evening: Theo's film, Ama talking, Mina's hand up, you, and Priya in chat.
-private struct SupperScene: View {
+/// Part 5: the room in the evening: Theo's film, Ada talking, Mina's hand up, you, and Mo in chat.
+private struct EveningScene: View {
     private let ground = SVGPath.parse("M-10 522H370")
     private let ticks = [SVGPath.parse("M92 522V508"), SVGPath.parse("M268 522V508")]
     private let hills: [(Path, Color)] = [
@@ -573,8 +573,8 @@ private struct SupperScene: View {
                         tag("Theo is playing a film").frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(16)
                     }
                     tile(8, 222, 168, 150, RoundedRectangle(cornerRadius: 28), Cl.avocadoShade, span(t, 0.25, 0.6, .spring), ring: true) {
-                        face(.cookie, Cl.tangerine, "Ama", 76).frame(maxHeight: .infinity, alignment: .top).padding(.top, 16)
-                        tag("Ama is talking").frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(12)
+                        face(.cookie, Cl.tangerine, "Ada", 76).frame(maxHeight: .infinity, alignment: .top).padding(.top, 16)
+                        tag("Ada is talking").frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(12)
                     }
                     tile(184, 222, 168, 150, RoundedRectangle(cornerRadius: 28), Cl.avocadoShade, span(t, 0.35, 0.6, .spring)) {
                         face(.sunny, Cl.limoncello, "Mina", 76).frame(maxHeight: .infinity, alignment: .top).padding(.top, 16)
@@ -591,7 +591,7 @@ private struct SupperScene: View {
                         VStack(alignment: .leading) {
                             Text("Save me the corner piece.").font(.clFixed(16)).foregroundStyle(Cl.chocolate)
                             Spacer()
-                            Text("Priya, in chat").font(.clFixed(12, .semibold)).foregroundStyle(Cl.chocolate)
+                            Text("Mo, in chat").font(.clFixed(12, .semibold)).foregroundStyle(Cl.chocolate)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .padding(16)

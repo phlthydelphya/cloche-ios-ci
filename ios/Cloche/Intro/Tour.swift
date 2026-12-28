@@ -54,7 +54,7 @@ private let toolLines: [(String, String, String)] = [
 
 /**
  Show me around: five stops over the app's own screens, each lit through a veil. Home and getting
- ready are the real screens, only shown; the room is a replica of Sunday supper.
+ ready are the real screens, only shown; the room is a replica of Book club.
  */
 struct TourView<Home: View, Ready: View>: View {
     let model: CallModel
@@ -214,7 +214,7 @@ private struct TourCard: View {
                 .buttonStyle(PressStyle())
                 .accessibilityLabel("Back")
                 Button(action: onNext) {
-                    Text(stop == .dock ? "Pull up a chair" : "Next").font(.cl(.headline, .bold)).foregroundStyle(Cl.nightChocolate)
+                    Text(stop == .dock ? "Got it" : "Next").font(.cl(.headline, .bold)).foregroundStyle(Cl.nightChocolate)
                         .padding(.horizontal, 22).frame(minHeight: 48).background(Capsule().fill(Cl.tangerine))
                 }
                 .buttonStyle(PressStyle())
@@ -229,7 +229,7 @@ private struct TourCard: View {
     }
 }
 
-/// The tour's room: Sunday supper at a full table, with the top bar and the dock; for the door, a
+/// The tour's room: Book club at a full table, with the top bar and the dock; for the door, a
 /// knock rising; for the tools, More open over it.
 private struct TourRoom: View {
     let stop: Stop
@@ -241,7 +241,7 @@ private struct TourRoom: View {
             VStack(spacing: 12) {
                 ZStack {
                     VStack(spacing: 0) {
-                        Text("sunday supper").font(.board(21)).foregroundStyle(Cl.whippedCream)
+                        Text("book club").font(.board(21)).foregroundStyle(Cl.whippedCream)
                         HStack(spacing: 5) {
                             Glyph("lock.fill", size: 13, ink: Cl.oat, accent: Cl.tangerine)
                             Text("encrypted · 2:40:00").font(.board(13, .bold)).foregroundStyle(Cl.oat)
@@ -260,7 +260,7 @@ private struct TourRoom: View {
                     }
                 }
                 .frame(minHeight: 50)
-                seat("ama", "ama · talking", talking: true)
+                seat("ada", "ada · talking", talking: true)
                 seat("theo", "theo · camera off", talking: false)
                 seat("mina", "mina", talking: false, hand: true)
                 HStack {
@@ -317,7 +317,7 @@ private struct TourRoom: View {
             Grabber().padding(.top, 12)
             Doorway(tone: Cl.doorKnob).frame(height: 150)
             Horizon(color: Cl.tangerine).padding(.horizontal, -24)
-            (Text("priya’s at ") + Text("the door.").foregroundColor(Cl.tangerine))
+            (Text("mo’s at ") + Text("the door.").foregroundColor(Cl.tangerine))
                 .font(.board(32)).foregroundStyle(Cl.whippedCream).padding(.top, 8)
             Text("They see nothing until you say so.").font(.board(15, .semibold)).foregroundStyle(Cl.oat)
             BoardPill("let them in", symbol: "door.left.hand.open") {}
