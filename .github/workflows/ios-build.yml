@@ -3,7 +3,7 @@ name: ios-build
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/ios-scaffold, feat/ios-complete]
+    branches: [main, feat/ios-scaffold, feat/ios-complete, feat/macos-app]
     paths:
       - ios/**
       - rust/**

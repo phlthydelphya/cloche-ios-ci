@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "C ABI over the engine for the iOS app (ios/)."
+description = "C ABI over the engine for the iOS (ios/) and macOS (macos/) apps."
 
 [lib]
 name = "cloche_ios"              # -> libcloche_ios.a
@@ -21,9 +21,11 @@ rustwinui-engine = { path = "../core" }
 # both apps change together. Only its plain functions are used here.
 cloche-android = { path = "../android" }
 
-# Media runs on iOS only, so the host build (cargo test) leaves libwebrtc out.
-# Needs LK_CUSTOM_WEBRTC.
-[target.'cfg(target_os = "ios")'.dependencies]
-cloche-session = { path = "../session", features = ["media"] }
-cloche-rtc = { path = "../rtc" }
-tokio = { version = "1", features = ["rt-multi-thread"] }
+# The call (libwebrtc) is the `media` feature: the iOS and macOS engine builds turn it on
+# (ios/build-ios-engine.sh, macos/build-macos-engine.sh), so the host build (cargo test)
+# leaves libwebrtc out. Needs LK_CUSTOM_WEBRTC.
+cloche-rtc = { path = "../rtc", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
+
+[features]
+media = ["cloche-session/media", "dep:cloche-rtc", "dep:tokio"]

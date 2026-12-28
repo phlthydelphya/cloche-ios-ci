@@ -1,0 +1,100 @@
+# XcodeGen spec for the native macOS app: `xcodegen generate` in this folder,
+# after build-macos-engine.sh. It runs on the same engine and C ABI as the iOS
+# app (rust/ios) and shares its engine glue (ios/Cloche/Engine: Door, RoomEvent,
+# FileEvent), so a change to the engine's lines reaches both apps together.
+name: ClocheMac
+options:
+  deploymentTarget:
+    macOS: "14.0"
+targets:
+  Cloche:
+    type: application
+    platform: macOS
+    scheme:
+      testTargets:
+        - ClocheMacTests
+    sources:
+      - Cloche
+      # The engine glue the iOS app uses: platform-neutral Swift over the C ABI.
+      - path: ../ios/Cloche/Engine/Door.swift
+        group: Shared
+      - path: ../ios/Cloche/Engine/RoomEvent.swift
+        group: Shared
+      - path: ../ios/Cloche/Engine/FileEvent.swift
+        group: Shared
+    entitlements:
+      path: Cloche/Cloche.entitlements
+      properties:
+        # Sandboxed: the network for the room, the camera and mic for the call,
+        # and files the person picks (file sharing, later).
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.device.camera: true
+        com.apple.security.device.audio-input: true
+        com.apple.security.files.user-selected.read-write: true
+    info:
+      path: Cloche/Info.plist
+      properties:
+        CFBundleDisplayName: Cloche
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.social-networking
+        NSCameraUsageDescription: Cloche uses the camera so the people in your room can see you.
+        NSMicrophoneUsageDescription: Cloche uses the microphone so the people in your room can hear you.
+    dependencies:
+      - framework: build/ClocheEngine.xcframework
+        embed: false
+      # What libwebrtc links on macOS (third_party/livekit/webrtc-sys/build.rs, "macos").
+      - sdk: AppKit.framework
+      - sdk: AudioToolbox.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreAudio.framework
+      - sdk: CoreFoundation.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
+      - sdk: Foundation.framework
+      - sdk: IOKit.framework
+      - sdk: IOSurface.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: Network.framework
+      - sdk: OpenGL.framework
+      - sdk: QuartzCore.framework
+      - sdk: ScreenCaptureKit.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: VideoToolbox.framework
+      - sdk: libc++.tbd
+      - sdk: libiconv.tbd
+    settings:
+      base:
+        PRODUCT_NAME: Cloche
+        PRODUCT_MODULE_NAME: Cloche
+        PRODUCT_BUNDLE_IDENTIFIER: app.getcloche.cloche.mac
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: YES
+        # The engine is built for Apple silicon only (build-macos-engine.sh).
+        ARCHS: arm64
+        # Loads the Objective-C categories inside the static libwebrtc.
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -ObjC
+  ClocheMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - ClocheMacTests
+    dependencies:
+      - target: Cloche
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.getcloche.cloche.mac.tests
+        SWIFT_VERSION: "5.0"
+        ARCHS: arm64
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Cloche.app/Contents/MacOS/Cloche
+        BUNDLE_LOADER: $(TEST_HOST)

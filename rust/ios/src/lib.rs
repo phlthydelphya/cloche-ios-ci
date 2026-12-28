@@ -1,4 +1,4 @@
-//! C ABI over the engine for the iOS app (`ios/`). `include/cloche_engine.h`
+//! C ABI over the engine for the iOS app (`ios/`) and the macOS app (`macos/`). `include/cloche_engine.h`
 //! declares these exports; change both together. Panics never cross into Swift:
 //! each export catches them and answers with a failure value.
 //!
@@ -23,7 +23,7 @@ use cloche_session::{
     Step,
 };
 
-#[cfg(target_os = "ios")]
+#[cfg(feature = "media")]
 mod video;
 
 /// `cloche_door_say`'s answers other than a message id (ids start at 1).
@@ -85,7 +85,7 @@ fn self_check() -> bool {
 
 /// The two-member call of `cloche_rtc::selftest` inside this process: true if
 /// the receiver opened frames and refused none.
-#[cfg(target_os = "ios")]
+#[cfg(feature = "media")]
 fn media_check() -> bool {
     let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -108,7 +108,7 @@ pub extern "C" fn cloche_self_check() -> bool {
 }
 
 /// Blocks for a few seconds: call it off the main thread.
-#[cfg(target_os = "ios")]
+#[cfg(feature = "media")]
 #[no_mangle]
 pub extern "C" fn cloche_media_check() -> bool {
     guard(false, media_check)

@@ -1,6 +1,13 @@
 import ClocheEngine
 import Foundation
 
+/// What the apps call the device they run on, in what they tell the person.
+#if os(macOS)
+let thisDevice = "Mac"
+#else
+let thisDevice = "iPhone"
+#endif
+
 /// Where the guest is on the way in (rust/session `Step`).
 enum Step: Int32, Sendable {
     case connecting = 0
@@ -57,14 +64,14 @@ enum End: Int32, Sendable {
         case .refused: return "The room didn't check out, so Cloche didn't join it."
         case .closed: return "The room closed."
         case .network: return "Cloche couldn't reach the room. Check your connection."
-        case .local: return "This iPhone couldn't make its keys for the room."
+        case .local: return "This \(thisDevice) couldn't make its keys for the room."
         case .removed: return "The host asked you to leave the room."
         case .outOfStep: return "Cloche lost its place in the room. Knock again to rejoin."
         case .media: return "The call's sound and picture stopped. Knock again to rejoin."
         case .ended: return "The meeting has ended."
         case .passRequired: return "Starting a room on this server needs a beta pass. Joining one never does."
         case .tokenInvalid: return "The server didn't take your Together pass, so no room opened."
-        case .tokenNotActive: return "Your Together pass isn't valid yet. Check this iPhone's date and time."
+        case .tokenNotActive: return "Your Together pass isn't valid yet. Check this \(thisDevice)'s date and time."
         case .tokenExpired: return "Your Together pass has expired. Try again for a new one."
         case .tokenLimit: return "You already have as many rooms open as your plan allows."
         case .internal: return "Something went wrong inside Cloche."

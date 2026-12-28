@@ -19,7 +19,7 @@ libraries=()
 for target in aarch64-apple-ios aarch64-apple-ios-sim; do
   LK_CUSTOM_WEBRTC="$("$root/scripts/fetch-webrtc.sh" "$target")"
   export LK_CUSTOM_WEBRTC
-  cargo build --locked --release --manifest-path "$root/Cargo.toml" \
+  cargo build --locked --release --manifest-path "$root/Cargo.toml" --features media \
     -p cloche-ios --target "$target"
   libraries+=(-library "$target_dir/$target/release/libcloche_ios.a"
     -headers "$root/rust/ios/include")

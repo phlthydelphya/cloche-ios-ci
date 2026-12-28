@@ -1,0 +1,98 @@
+name: macos-build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/macos-app]
+    paths:
+      - macos/**
+      - ios/Cloche/Engine/**
+      - rust/**
+      - third_party/**
+      - scripts/fetch-webrtc.sh
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/macos-build.yml
+
+# Least privilege: CI only reads the repository.
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: aarch64-apple-darwin
+      # The engine only changes with rust/ and what builds it: a Swift-only change reuses it.
+      - name: Reuse the engine when it hasn't changed
+        id: engine
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: macos/build/ClocheEngine.xcframework
+          key: mac-engine-${{ hashFiles('rust/**', 'third_party/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/fetch-webrtc.sh', 'macos/build-macos-engine.sh') }}
+      - name: Engine host tests (the C ABI's plain functions)
+        run: cargo test --locked -p cloche-ios
+      - run: brew install xcodegen
+      - if: steps.engine.outputs.cache-hit != 'true'
+        run: macos/build-macos-engine.sh
+      - run: xcodegen generate
+        working-directory: macos
+      # Unsigned: it proves the app compiles and links against the engine. The linker
+      # signs the Apple silicon binary ad hoc, so it still runs on this runner.
+      - name: Build the app
+        working-directory: macos
+        run: >-
+          xcodebuild -project ClocheMac.xcodeproj -scheme Cloche
+          -destination 'platform=macOS,arch=arm64'
+          -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build
+      - name: Unit tests
+        working-directory: macos
+        run: >-
+          xcodebuild -project ClocheMac.xcodeproj -scheme Cloche
+          -destination 'platform=macOS,arch=arm64'
+          -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO test
+      - name: Run the engine checks in the app
+        working-directory: macos
+        run: |
+          app=build/dd/Build/Products/Debug/Cloche.app/Contents/MacOS/Cloche
+          "$app" -cloche-check | tee build/check.log
+          grep -q 'CLOCHE_CHECK engine=true media=true' build/check.log
+      # Each screen drawn from a demo room, cream and cocoa, without a camera.
+      - name: Draw the screens
+        working-directory: macos
+        run: |
+          app=build/dd/Build/Products/Debug/Cloche.app/Contents/MacOS/Cloche
+          "$app" -cloche-render "$PWD/build/screens" | tee build/render.log
+          ls -la build/screens
+      # Small copies in the log too, for reviewers who can't download artifacts.
+      - name: Print the screenshots small
+        working-directory: macos/build/screens
+        run: |
+          for f in *.png; do
+            sips -s format jpeg -s formatOptions 55 -Z 800 "$f" --out "$RUNNER_TEMP/${f%.png}.jpg" >/dev/null
+            echo "::group::$f"
+            echo "SHOT-BEGIN $f"
+            base64 -i "$RUNNER_TEMP/${f%.png}.jpg" | fold -w 4000
+            echo "SHOT-END"
+            echo "::endgroup::"
+          done
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloche-macos-screens
+          path: macos/build/screens
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Signing, notarizing and a .dmg, once there is an Apple Developer account. Keep every
+      # value in repository secrets, never in this file:
+      #   APPLE_TEAM_ID                         DEVELOPMENT_TEAM for xcodebuild
+      #   MAC_CERT_P12, MAC_CERT_PASSWORD       Developer ID Application certificate
+      #   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 App Store Connect API key for notarytool
+      # Then: `xcodebuild archive` for generic/platform=macOS, `-exportArchive` with method
+      # developer-id, `xcrun notarytool submit --wait`, `xcrun stapler staple`, and hdiutil.

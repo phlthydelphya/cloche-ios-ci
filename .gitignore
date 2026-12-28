@@ -13,3 +13,9 @@ TestResults/
 
 # Installers from scripts/package.ps1
 /dist/
+
+# Xcode: projects XcodeGen makes and the engine's xcframeworks
+/ios/build/
+/ios/*.xcodeproj/
+/macos/build/
+/macos/*.xcodeproj/
