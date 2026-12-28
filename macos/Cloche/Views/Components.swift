@@ -91,11 +91,14 @@ struct SeatView: View {
                     .scaledToFill()
                     .rotationEffect(.degrees(Double(frame.degrees)))
             } else {
-                Circle()
-                    .fill(toneColour(person))
-                    .frame(width: 84, height: 84)
-                    .overlay(Text(initial).font(.system(size: 34, weight: .semibold, design: .rounded)).foregroundStyle(Cl.chocolate))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                GeometryReader { geo in
+                    let side = min(84, geo.size.height * 0.45)
+                    Circle()
+                        .fill(toneColour(person))
+                        .frame(width: side, height: side)
+                        .overlay(Text(initial).font(.system(size: side * 0.4, weight: .semibold, design: .rounded)).foregroundStyle(Cl.chocolate))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             HStack(spacing: 6) {
                 if person.mic == false {

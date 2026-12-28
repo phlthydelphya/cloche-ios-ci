@@ -233,10 +233,13 @@ private struct DoorPane: View {
                                 Button("Let In") { model.answer(waiting, .letIn) }
                                     .buttonStyle(.borderedProminent)
                                 Button("Not Now") { model.answer(waiting, .notNow) }
-                                Button("Not Today") { model.answer(waiting, .deny) }
                             }
                             .controlSize(.small)
                             .disabled(waiting.busy)
+                            Button("Not today") { model.answer(waiting, .deny) }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                                .disabled(waiting.busy)
                         }
                     }
                     .padding(.vertical, 4)
