@@ -120,6 +120,18 @@ jobs:
           shoot 37-ended ended 2 light
           xcrun simctl terminate "$UDID" app.getcloche.cloche || true
           ls -la build/screens
+      # Small copies in the log too, for reviewers who can't download artifacts.
+      - name: Print the screenshots small
+        working-directory: ios/build/screens
+        run: |
+          for f in *.png; do
+            sips -s format jpeg -s formatOptions 55 -Z 640 "$f" --out "$RUNNER_TEMP/${f%.png}.jpg" >/dev/null
+            echo "::group::$f"
+            echo "SHOT-BEGIN $f"
+            base64 -i "$RUNNER_TEMP/${f%.png}.jpg" | fold -w 4000
+            echo "SHOT-END"
+            echo "::endgroup::"
+          done
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4
