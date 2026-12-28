@@ -335,10 +335,23 @@ private struct RoomStage: View {
         }
     }
 
+    /// Rows of 16:10 seats as large as fit `size`, centred.
     private func grid(_ shown: [Seat], size: CGSize) -> some View {
-        let columns = RoomView.columns(for: shown.count, in: size)
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 12) {
-            ForEach(shown) { seat in tile(seat).aspectRatio(16 / 10, contentMode: .fit) }
+        let n = shown.count
+        let gap: CGFloat = 12
+        let columns = RoomView.columns(for: max(n, 1), in: size)
+        let rows = n == 0 ? 0 : Int(ceil(Double(n) / Double(columns)))
+        let across = (size.width - CGFloat(columns - 1) * gap) / CGFloat(columns)
+        let down = rows == 0 ? 0 : (size.height - CGFloat(rows - 1) * gap) / CGFloat(rows)
+        let width = max(0, min(across, down * 1.6))
+        return VStack(spacing: gap) {
+            ForEach(0..<rows, id: \.self) { row in
+                HStack(spacing: gap) {
+                    ForEach(Array(shown[(row * columns)..<min(n, (row + 1) * columns)])) { seat in
+                        tile(seat).frame(width: width, height: width / 1.6)
+                    }
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
