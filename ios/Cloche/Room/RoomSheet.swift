@@ -70,6 +70,7 @@ struct MoreSheet: View {
     let coHost: Bool
     let go: (Panel?) -> Void
     @State private var reacting = false
+    @State private var choosingFilms = false
 
     private struct Tile: Identifiable {
         let label: String
@@ -112,6 +113,16 @@ struct MoreSheet: View {
             t.append(Tile(label: "share screen", symbol: "rectangle.on.rectangle", bg: Cl.tangerine, fg: n, accent: w, tone: Color(hex: 0xEE9050), art: .fan, lit: false, broadcast: open) {
                 model.shareRefused()
                 go(nil)
+            })
+        }
+        if model.films.playing {
+            t.append(Tile(label: "stop the film", symbol: "stop.fill", bg: Cl.blueberry, fg: w, accent: Cl.tangerine, tone: Color(hex: 0x5B6A82), art: .hill, lit: true) {
+                model.films.stop()
+                go(nil)
+            })
+        } else if !model.sharingScreen {
+            t.append(Tile(label: "play a film", symbol: "film.fill", bg: Cl.blueberry, fg: w, accent: Cl.tangerine, tone: Color(hex: 0x5B6A82), art: .hill, lit: false) {
+                if model.shareTurnedOff { model.shareRefused(); go(nil) } else { choosingFilms = true }
             })
         }
         t.append(Tile(label: model.captions.on ? "captions off" : "captions", symbol: "captions.bubble.fill", bg: Cl.mintTea, fg: n, accent: Cl.wine, tone: Color(hex: 0xB3D6D0), art: .stripes, lit: model.captions.on) {
@@ -193,6 +204,12 @@ struct MoreSheet: View {
         }
         .background(Cl.ground.ignoresSafeArea())
         .foregroundStyle(Cl.ink)
+        .fileImporter(isPresented: $choosingFilms, allowedContentTypes: [.movie, .audiovisualContent], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result, !urls.isEmpty {
+                model.playFilms(urls)
+                go(nil)
+            }
+        }
     }
 
     private func tileView(_ t: Tile) -> some View {
@@ -301,6 +318,7 @@ private struct YouPage: View {
                 SoundRow()
             }
             .roomRow()
+            CaptionsSection(model: model, captions: model.captions)
             Section {
                 EffectToggles(model: model)
             } header: {
@@ -704,6 +722,23 @@ private struct RoomPage: View {
                 Text("Guests’ own apps apply these rules, at the door and in the room. You and your co-hosts aren’t bound by them.").foregroundStyle(Cl.inkSoft)
             }
             .roomRow()
+            if hosting {
+                Section {
+                    Toggle(isOn: Binding(get: { model.notesMark }, set: { model.setNotes($0) })) {
+                        SheetRow(title: "Meeting notes", detail: "Everyone sees that notes are on. Each person’s own device can make notes from the captions, kept only in memory and shown once when the call ends.") { EmptyView() }
+                    }
+                    .disabled(!model.room.paid)
+                    if !model.room.paid {
+                        HStack(spacing: 8) {
+                            TogetherBadge()
+                            Text("Open a room with Together to turn this on.").font(.cl(.footnote)).foregroundStyle(Cl.inkSoft)
+                        }
+                    }
+                } header: {
+                    Text("Notes")
+                }
+                .roomRow()
+            }
             if let fileRoom = files.room {
                 Section {
                     Toggle(isOn: Binding(get: { fileRoom.on }, set: { model.setFileShare($0) })) {
@@ -1009,3 +1044,35 @@ struct EffectToggles: View {
         }
     }
 }
+
+/// Captions, their translation, and meeting notes, on the You page.
+private struct CaptionsSection: View {
+    @ObservedObject var model: CallModel
+    @ObservedObject var captions: Captions
+
+    var body: some View {
+        Section {
+            Toggle("Show captions", isOn: Binding(get: { captions.on }, set: { $0 ? captions.start() : captions.stop() }))
+            Picker("Translate into", selection: $captions.translateTo) {
+                Text("Don’t translate").tag(String?.none)
+                ForEach(captionLanguages, id: \.self) { code in
+                    Text(Locale.current.localizedString(forIdentifier: code) ?? code).tag(String?.some(code))
+                }
+            }
+            Toggle(isOn: $model.notesWanted) {
+                SheetRow(title: "Meeting notes for me", detail: NoteMaker.available
+                    ? (model.notesMark ? "Notes are on in this room. Yours show when the call ends." : "When a host turns notes on, yours show when the call ends.")
+                    : NoteMaker.unavailable) { EmptyView() }
+            }
+            .disabled(!NoteMaker.available)
+        } header: {
+            Text("Captions")
+        } footer: {
+            Text("Made on this iPhone. No sound or words leave it, and they go when the call ends.")
+        }
+        .listRowBackground(Cl.surface)
+    }
+}
+
+/// The languages captions can be translated into.
+let captionLanguages = ["ar", "zh-Hans", "nl", "en", "fr", "de", "hi", "id", "it", "ja", "ko", "pl", "pt", "ru", "es", "th", "tr", "uk", "vi"]

@@ -87,6 +87,8 @@ final class ScreenIn: @unchecked Sendable {
         var head = [UInt32](repeating: 0, count: ScreenPipe.headerSize / 4)
         var body: [UInt8] = []
         var size: (width: Int, height: Int)?
+        var sound: [Int16] = []
+        var pending: [Int16] = []
         defer {
             if size != nil {
                 door?.shareStop()
@@ -95,14 +97,33 @@ final class ScreenIn: @unchecked Sendable {
         }
         while true {
             let got = head.withUnsafeMutableBytes { ScreenPipe.read(c, $0.baseAddress!, ScreenPipe.headerSize) }
-            guard got, head[0] == ScreenPipe.magic else { return }
+            guard got else { return }
+            if head[0] == ScreenPipe.soundMagic {
+                let n = Int(head[1])
+                guard n > 0, n <= 96_000 else { return }
+                if sound.count != n { sound = [Int16](repeating: 0, count: n) }
+                guard sound.withUnsafeMutableBytes({ ScreenPipe.read(c, $0.baseAddress!, n * 2) }) else { return }
+                // Sound before the first picture has no share to go to.
+                guard size != nil else { continue }
+                pending.append(contentsOf: sound)
+                let feed = Door.soundFeed
+                var at = 0
+                while pending.count - at >= feed {
+                    door?.screenSound(Array(pending[at..<(at + feed)]))
+                    at += feed
+                }
+                pending.removeFirst(at)
+                if pending.count > feed * 50 { pending.removeAll() }
+                continue
+            }
+            guard head[0] == ScreenPipe.magic else { return }
             let w = Int(head[1]), h = Int(head[2])
             guard w >= 2, h >= 2, w <= 4096, h <= 4096 else { return }
             let n = ScreenPipe.body(w, h)
             if body.count != n { body = [UInt8](repeating: 0, count: n) }
             guard body.withUnsafeMutableBytes({ ScreenPipe.read(c, $0.baseAddress!, n) }) else { return }
             if size == nil {
-                guard door?.shareStart(width: w, height: h, sound: false) == true else {
+                guard door?.shareStart(width: w, height: h, sound: true) == true else {
                     tell(false, shareNoCall)
                     return
                 }

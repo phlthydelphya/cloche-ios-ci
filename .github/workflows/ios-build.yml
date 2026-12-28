@@ -23,6 +23,16 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The newest Xcode here: Xcode 26 brings Apple's on-device model for meeting notes,
+      # which the app links weakly so it still runs on older iOS. Without it, notes are off.
+      - name: Use the newest Xcode
+        run: |
+          x="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -n "$x" ]; then
+            sudo xcode-select -s "$x"
+            echo "CLOCHE_FM_LDFLAGS=-weak_framework FoundationModels" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-apple-ios, aarch64-apple-ios-sim
@@ -45,14 +55,14 @@ jobs:
         run: >-
           xcodebuild -project Cloche.xcodeproj -scheme Cloche
           -destination 'generic/platform=iOS Simulator'
-          -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build
+          -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO CLOCHE_FM_LDFLAGS="$CLOCHE_FM_LDFLAGS" build
       # Unsigned, so it cannot be installed: it proves the device slice links.
       - name: Build for a device
         working-directory: ios
         run: >-
           xcodebuild -project Cloche.xcodeproj -scheme Cloche
           -destination 'generic/platform=iOS'
-          -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build
+          -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO CLOCHE_FM_LDFLAGS="$CLOCHE_FM_LDFLAGS" build
       - name: Boot an iPhone simulator
         id: sim
         run: |
@@ -73,7 +83,7 @@ jobs:
         run: >-
           xcodebuild -project Cloche.xcodeproj -scheme Cloche
           -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}"
-          -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO test
+          -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO CLOCHE_FM_LDFLAGS="$CLOCHE_FM_LDFLAGS" test
       - name: Run the engine checks in the simulator
         working-directory: ios
         env:

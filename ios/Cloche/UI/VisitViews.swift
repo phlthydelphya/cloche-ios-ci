@@ -159,6 +159,14 @@ struct EndedView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Cl.surface))
             }
+            if model.makingNotes {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Writing the meeting notes on this iPhone…").font(.cl(.body))
+                }
+            } else if let notes = model.endNotes {
+                NotesCard(notes: notes)
+            }
             if end == .passRequired { BodyText("Got a pass link from the beta's bot? Paste it into Server in Preferences.") }
             Spacer()
             if end == .passRequired {
@@ -168,7 +176,10 @@ struct EndedView: View {
             } else if end.canKnockAgain {
                 PrimaryPill("Knock again") { model.toGreenRoom(link) }
             }
-            Button("Done") { model.toStart() }
+            Button("Done") {
+                model.forgetNotes()
+                model.toStart()
+            }
                 .font(.cl(.headline, .bold))
                 .foregroundStyle(Cl.accent)
                 .frame(maxWidth: .infinity, minHeight: 52)
@@ -183,5 +194,39 @@ struct BrokenView: View {
             Heading("Cloche can't start")
             BodyText("This iPhone failed Cloche's security check, so Cloche won't open a room on it.")
         }
+    }
+}
+
+/// The call's meeting notes, shown once: they go when this screen does.
+struct NotesCard: View {
+    let notes: MeetingNotes
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Meeting notes").font(.cl(.headline, .bold))
+            ForEach(notes.points, id: \.self) { p in
+                HStack(alignment: .top, spacing: 10) {
+                    Text("•").foregroundStyle(Cl.accent)
+                    Text(p).font(.cl(.body))
+                }
+            }
+            if !notes.tasks.isEmpty {
+                Text("To do").font(.cl(.subheadline, .bold)).padding(.top, 4)
+                ForEach(notes.tasks) { t in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(t.who): \(t.task)").font(.cl(.body))
+                        if t.quoteFound { Text("“\(t.quote)”").font(.cl(.footnote)).foregroundStyle(Cl.inkSoft) }
+                    }
+                }
+            }
+            if notes.partial {
+                Text("The start of the call isn’t in these notes.").font(.cl(.footnote)).foregroundStyle(Cl.inkSoft)
+            }
+            Text("Made on this iPhone. They go when you leave this screen.").font(.cl(.footnote)).foregroundStyle(Cl.inkSoft)
+        }
+        .textSelection(.enabled)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Cl.surface))
     }
 }

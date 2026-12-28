@@ -62,6 +62,7 @@ targets:
       - sdk: QuartzCore.framework
       - sdk: ReplayKit.framework
       - sdk: Speech.framework
+      - sdk: MediaToolbox.framework
       - sdk: Vision.framework
       - sdk: CoreImage.framework
       - sdk: Security.framework
@@ -83,6 +84,11 @@ targets:
         OTHER_LDFLAGS:
           - $(inherited)
           - -ObjC
+          # Translation (iOS 17.4) and, built with Xcode 26, FoundationModels (iOS 26) are
+          # linked weakly: the app runs without them on older iOS.
+          - -weak_framework
+          - Translation
+          - $(CLOCHE_FM_LDFLAGS)
   # The screen broadcast iOS runs while this member shares their screen.
   Broadcast:
     type: app-extension
@@ -107,6 +113,7 @@ targets:
           RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
     dependencies:
       - sdk: ReplayKit.framework
+      - sdk: AVFoundation.framework
       - sdk: VideoToolbox.framework
       - sdk: CoreVideo.framework
       - sdk: CoreMedia.framework

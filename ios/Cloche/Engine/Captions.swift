@@ -7,6 +7,8 @@ struct CaptionLine: Identifiable, Equatable {
     let who: String
     var text: String
     var done: Bool
+    /// The line in the listener's own language, when translation is on.
+    var translated: String? = nil
 }
 
 /// Live captions, made on this device and free for everyone. Each member's voice comes from
@@ -16,9 +18,25 @@ struct CaptionLine: Identifiable, Equatable {
 /// The words live in `lines` only, and are wiped when captions turn off or the call ends.
 @MainActor
 final class Captions: ObservableObject {
+    /// Captions show over the room.
     @Published private(set) var on = false
     @Published private(set) var lines: [CaptionLine] = []
     @Published private(set) var problem: String?
+    /// The language finished lines are translated into, or nil for none. Translation is made on
+    /// this device by Apple's Translation, which may first ask to download the language.
+    @Published var translateTo: String? {
+        didSet { if translateTo != oldValue { for i in lines.indices { lines[i].translated = nil } } }
+    }
+    /// The language the room is heard in, for translation.
+    private(set) var heardIn = Locale.current.identifier
+    /// Where finished lines go to be translated: one translation session at a time.
+    private var translating: AsyncStream<CaptionLine>.Continuation?
+    /// Keep the call's finished lines for meeting notes, even with captions not shown.
+    private var keeping = false
+    /// The call's finished lines, "Name: words", for meeting notes. Memory only.
+    private(set) var transcript: [String] = []
+    private var running: Bool { recognizer != nil || asking }
+    private var asking = false
 
     var door: () -> Door? = { nil }
     /// The others in the room: id and the name shown.
@@ -36,12 +54,46 @@ final class Captions: ObservableObject {
         let request = SFSpeechAudioBufferRecognitionRequest()
         var task: SFSpeechRecognitionTask?
         var line: Int?
+        var text = ""
+        var finished = false
         var started = Date()
         var changed = Date()
         init(who: String) { self.who = who }
     }
 
+    /// The finished lines to translate from now on, for a new translation session.
+    func toTranslate() -> AsyncStream<CaptionLine> {
+        translating?.finish()
+        var made: AsyncStream<CaptionLine>.Continuation?
+        let stream = AsyncStream<CaptionLine> { made = $0 }
+        translating = made
+        return stream
+    }
+
     func toggle() { on ? stop() : start() }
+
+    /// Keeps the call's words for meeting notes, or stops and wipes them.
+    func keepForNotes(_ keep: Bool) {
+        guard keep != keeping else { return }
+        keeping = keep
+        if keep {
+            hear()
+        } else {
+            transcript = []
+            if !on { quiet() }
+        }
+    }
+
+    /// The transcript for notes, handed over once and wiped here.
+    func takeTranscript() -> [String] {
+        defer { transcript = [] }
+        return transcript
+    }
+
+    /// A finished line in the listener's language.
+    func translated(_ id: Int, _ text: String) {
+        if let i = lines.firstIndex(where: { $0.id == id }) { lines[i].translated = text }
+    }
 
     #if DEBUG
     /// Captions to photograph in CI.
@@ -55,18 +107,40 @@ final class Captions: ObservableObject {
         guard !on else { return }
         on = true
         problem = nil
+        hear()
+    }
+
+    /// Captions off. Notes, if they're on, keep listening.
+    func stop() {
+        on = false
+        lines = []
+        if !keeping { quiet() }
+    }
+
+    /// Everything off and wiped: the call ended.
+    func reset() {
+        on = false
+        keeping = false
+        lines = []
+        transcript = []
+        problem = nil
+        quiet()
+    }
+
+    private func hear() {
+        guard !running else { return }
+        asking = true
         SFSpeechRecognizer.requestAuthorization { status in
             Task { @MainActor [weak self] in self?.authorized(status) }
         }
     }
 
-    func stop() {
-        on = false
+    private func quiet() {
+        asking = false
         loop?.cancel()
         loop = nil
         for l in heard.values { end(l) }
         heard = [:]
-        lines = []
         recognizer = nil
         if let d = door() {
             d.setOwnCaptions(false)
@@ -75,18 +149,20 @@ final class Captions: ObservableObject {
     }
 
     private func authorized(_ status: SFSpeechRecognizerAuthorizationStatus) {
-        guard on else { return }
+        guard asking, on || keeping else { return }
+        asking = false
         guard status == .authorized else {
-            stop()
+            reset()
             problem = "Captions need Speech Recognition, which is off for Cloche in Settings."
             return
         }
         let r = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
         guard let r, r.supportsOnDeviceRecognition else {
-            stop()
+            reset()
             problem = "This \(thisDevice) can’t make captions on the device in your language, and Cloche doesn’t send the room’s sound anywhere."
             return
         }
+        heardIn = r.locale.identifier
         recognizer = r
         door()?.setCaptions(true)
         door()?.setOwnCaptions(true)
@@ -99,7 +175,7 @@ final class Captions: ObservableObject {
     }
 
     private func pull() {
-        guard on, let door = door(), let recognizer else { return }
+        guard on || keeping, let door = door(), let recognizer else { return }
         var who: [(String?, String)] = members().map { ($0.id, $0.name) }
         who.append((nil, "You"))
         let now = Date()
@@ -147,8 +223,9 @@ final class Captions: ObservableObject {
     }
 
     private func said(_ l: Listening, _ text: String?, _ final: Bool) {
-        guard on else { return }
+        guard on || keeping else { return }
         if let text, !text.isEmpty {
+            l.text = text
             if let id = l.line, let i = lines.firstIndex(where: { $0.id == id }) {
                 if lines[i].text != text {
                     lines[i].text = text
@@ -158,18 +235,34 @@ final class Captions: ObservableObject {
                 next += 1
                 l.line = next
                 l.changed = Date()
-                lines.append(CaptionLine(id: next, who: l.who, text: text, done: false))
-                if lines.count > Self.kept { lines.removeFirst(lines.count - Self.kept) }
+                if on {
+                    lines.append(CaptionLine(id: next, who: l.who, text: text, done: false))
+                    if lines.count > Self.kept { lines.removeFirst(lines.count - Self.kept) }
+                }
             }
         }
         if final {
-            if let id = l.line, let i = lines.firstIndex(where: { $0.id == id }) { lines[i].done = true }
+            finish(l)
             l.task = nil
         }
     }
 
     private func end(_ l: Listening) {
         l.request.endAudio()
-        if let id = l.line, let i = lines.firstIndex(where: { $0.id == id }) { lines[i].done = true }
+        finish(l)
+    }
+
+    /// A line is done: kept for notes, and translated.
+    private func finish(_ l: Listening) {
+        guard !l.finished, let id = l.line else { return }
+        l.finished = true
+        if keeping, !l.text.isEmpty {
+            transcript.append("\(l.who): \(l.text)")
+            if transcript.count > 4000 { transcript.removeFirst() }
+        }
+        if let i = lines.firstIndex(where: { $0.id == id }) {
+            lines[i].done = true
+            if translateTo != nil { translating?.yield(lines[i]) }
+        }
     }
 }

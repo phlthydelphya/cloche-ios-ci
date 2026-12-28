@@ -179,6 +179,9 @@ enum RoomEvent: Equatable, Sendable {
     case file(FileEvent)
     /// Screen Capture Deterrence: the host asks every device to keep the room off screen captures.
     case capture(Bool)
+    /// Meeting notes: the room is paid, the host has them on, and an off that only waits for
+    /// the host's word in a new epoch.
+    case notes(paid: Bool, on: Bool, lapsed: Bool)
 
     static let field = "\u{1F}"
     private static let personField = "\u{1E}"
@@ -276,6 +279,9 @@ enum RoomEvent: Equatable, Sendable {
             return .doorNoteRefused
         case "file":
             return FileEvent.parse(Array(f.dropFirst())).map { .file($0) }
+        case "notes":
+            guard f.count >= 4 else { return nil }
+            return .notes(paid: f[1] == "1", on: f[2] == "1", lapsed: f[3] == "1")
         case "capture":
             return f.count == 2 ? .capture(flag(f[1])) : nil
         case "off":
