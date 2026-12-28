@@ -255,10 +255,7 @@ final class CallModel: ObservableObject {
     /// The camera effects, kept for the next time.
     @Published var effects: CameraEffects {
         didSet {
-            notesWanted = defaults.object(forKey: Keys.notesWanted) as? Bool ?? true
-        camera.effects.current = effects
-        films.door = { [weak self] in self?.door }
-        films.note = { [weak self] in self?.flash($0) }
+            camera.effects.current = effects
             defaults.set(try? JSONEncoder().encode(effects), forKey: Keys.effects)
         }
     }
@@ -318,8 +315,11 @@ final class CallModel: ObservableObject {
         )
         secure = defaults.object(forKey: Keys.secure) as? Bool ?? true
         effects = defaults.data(forKey: Keys.effects).flatMap { try? JSONDecoder().decode(CameraEffects.self, from: $0) } ?? CameraEffects()
+        notesWanted = defaults.object(forKey: Keys.notesWanted) as? Bool ?? true
         setup = joinDefaults
         camera.effects.current = effects
+        films.door = { [weak self] in self?.door }
+        films.note = { [weak self] in self?.flash($0) }
         captions.door = { [weak self] in self?.door }
         captions.members = { [weak self] in
             guard let self else { return [] }
