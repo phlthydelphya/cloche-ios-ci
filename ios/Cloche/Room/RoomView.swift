@@ -619,7 +619,7 @@ struct TableTile: View {
 }
 
 /// What VoiceOver says for a seat.
-func seatLabel(_ model: CallModel, _ person: Person) -> String {
+@MainActor func seatLabel(_ model: CallModel, _ person: Person) -> String {
     var parts = [person.you ? "You" : shownName(person)]
     if person.host { parts.append("host") }
     if person.hand { parts.append("hand raised") }
