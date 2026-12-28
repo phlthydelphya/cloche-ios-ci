@@ -5,6 +5,7 @@ struct RoomView: View {
     @EnvironmentObject private var model: MacModel
     @EnvironmentObject private var pictures: Pictures
     @Environment(\.rendering) private var rendering
+    @State private var reacting = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -70,21 +71,22 @@ struct RoomView: View {
             DockButton(symbol: model.micOn ? "mic.fill" : "mic.slash.fill", label: model.micOn ? "Mute" : "Unmute", on: model.micOn) { model.toggleMic() }
             DockButton(symbol: model.cameraOn ? "video.fill" : "video.slash.fill", label: model.cameraOn ? "Turn camera off" : "Turn camera on", on: model.cameraOn) { model.toggleCamera() }
             DockButton(symbol: model.handUp ? "hand.raised.fill" : "hand.raised", label: model.handUp ? "Lower your hand" : "Raise a hand", tint: model.handUp ? Cl.saffron.opacity(0.85) : nil) { model.raiseHand() }
-            Menu {
-                ForEach(["👍", "❤️", "😂", "👏", "🎉", "😮"], id: \.self) { emoji in
-                    Button(emoji) { model.react(emoji) }
+            DockButton(symbol: "face.smiling", label: "React") { reacting.toggle() }
+                .popover(isPresented: $reacting, arrowEdge: .top) {
+                    HStack(spacing: 6) {
+                        ForEach(["👍", "❤️", "😂", "👏", "🎉", "😮"], id: \.self) { emoji in
+                            Button {
+                                model.react(emoji)
+                                reacting = false
+                            } label: {
+                                Text(emoji).font(.system(size: 24)).frame(width: 38, height: 38)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("React with \(emoji)")
+                        }
+                    }
+                    .padding(8)
                 }
-            } label: {
-                Image(systemName: "face.smiling")
-                    .font(.system(size: 17, weight: .medium))
-                    .frame(width: 44, height: 44)
-                    .foregroundStyle(.white)
-                    .background(Color.white.opacity(0.14), in: Circle())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("React")
             Spacer().frame(width: 18)
             Button(role: .destructive) { model.leave() } label: {
                 Label("Step out", systemImage: "rectangle.portrait.and.arrow.right")

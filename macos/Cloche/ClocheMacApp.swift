@@ -169,6 +169,8 @@ enum Launch {
             ("61-ended-not-now", .ended(.notNow), { $0.hostingForShots(false) }),
             ("90-failed-check", .failedCheck, { _ in }),
         ]
+        // A key window in an active app draws its default buttons in the accent, as people see them.
+        NSApp.activate(ignoringOtherApps: true)
         var written = 0
         for (name, screen, setUp) in shots {
             for (scheme, suffix) in [(ColorScheme.light, "cream"), (.dark, "cocoa")] {
@@ -187,6 +189,7 @@ enum Launch {
                 let host = NSHostingView(rootView: view)
                 host.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
                 window.contentView = host
+                window.makeKeyAndOrderFront(nil)
                 window.orderFrontRegardless()
                 RunLoop.main.run(until: Date().addingTimeInterval(1.0))
                 host.layoutSubtreeIfNeeded()
