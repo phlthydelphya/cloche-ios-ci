@@ -168,6 +168,14 @@ struct EndedView: View {
             if end == .left {
                 Text(end.message).foregroundStyle(Cl.inkSoft)
             }
+            if model.makingNotes {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Writing the meeting notes on this Mac…")
+                }
+            } else if let notes = model.endNotes {
+                NotesCard(notes: notes)
+            }
             HStack {
                 if end.canKnockAgain && !model.hosting && end != .left {
                     Button("Knock Again") { model.knockAgain() }
@@ -191,5 +199,37 @@ extension EnvironmentValues {
     var rendering: Bool {
         get { self[RenderingKey.self] }
         set { self[RenderingKey.self] = newValue }
+    }
+}
+
+/// The call's meeting notes, shown once: they go when this screen does.
+struct NotesCard: View {
+    let notes: MeetingNotes
+
+    var body: some View {
+        Panel {
+            Text("Meeting notes").font(.headline)
+            ForEach(notes.points, id: \.self) { p in
+                HStack(alignment: .top, spacing: 8) {
+                    Text("•").foregroundStyle(Cl.accent)
+                    Text(p)
+                }
+            }
+            if !notes.tasks.isEmpty {
+                Text("To do").font(.subheadline.weight(.semibold)).padding(.top, 4)
+                ForEach(notes.tasks) { t in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(t.who): \(t.task)")
+                        if t.quoteFound { Text("“\(t.quote)”").font(.footnote).foregroundStyle(Cl.inkSoft) }
+                    }
+                }
+            }
+            if notes.partial {
+                Text("The start of the call isn't in these notes.").font(.footnote).foregroundStyle(Cl.inkSoft)
+            }
+            Text("Made on this Mac. They go when you leave this screen.").font(.footnote).foregroundStyle(Cl.inkSoft)
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: 560)
     }
 }

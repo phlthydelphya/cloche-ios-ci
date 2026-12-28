@@ -3,7 +3,7 @@ import MediaToolbox
 import VideoToolbox
 
 /// Films and playlists played into the room as a share, with their sound: the room sees and
-/// hears them as it would a shared screen, and this iPhone plays them too. The files stay where
+/// hears them as it would a shared screen, and this device plays them too. The files stay where
 /// they are; nothing is copied or kept.
 @MainActor
 final class Films: ObservableObject {

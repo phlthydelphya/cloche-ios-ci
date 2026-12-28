@@ -103,3 +103,26 @@ final class AudioDeviceTests: XCTestCase {
         XCTAssertNil(AudioDevices.find("not-a-device", in: AudioDevices.outputs()))
     }
 }
+
+/// Meeting notes and films, shared with the iPhone.
+@MainActor
+final class NotesTests: XCTestCase {
+    func testLongCallsKeepTheirLastParts() {
+        let line = String(repeating: "a", count: 1000)
+        let (parts, partial) = NoteMaker.parts(Array(repeating: line, count: 40))
+        XCTAssertEqual(parts.count, NoteMaker.rounds)
+        XCTAssertTrue(partial)
+        XCTAssertTrue(parts.allSatisfy { $0.count <= NoteMaker.part })
+    }
+
+    func testNotesNameTheMac() {
+        if !NoteMaker.available { XCTAssertTrue(NoteMaker.unavailable.contains("Mac")) }
+    }
+
+    func testFilmsStartStopped() {
+        let films = Films()
+        XCTAssertFalse(films.playing)
+        films.play([])
+        XCTAssertFalse(films.playing)
+    }
+}

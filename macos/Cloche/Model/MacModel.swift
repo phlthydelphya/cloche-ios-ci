@@ -97,6 +97,13 @@ final class MacModel: ObservableObject {
     @Published private(set) var away = false
     @Published private(set) var captureAsked = false
     @Published var layout = RoomLayout()
+    /// Meeting notes: the room is paid and the host has them on (shown to everyone).
+    @Published private(set) var notesRoom = (paid: false, on: false, lapsed: false)
+    /// The last call's notes, shown once on the ended screen.
+    @Published private(set) var endNotes: MeetingNotes?
+    @Published private(set) var makingNotes = false
+    /// This member wants notes at the end of a call where they're on.
+    @Published var notesWanted: Bool { didSet { defaults.set(notesWanted, forKey: Keys.notesWanted); keepNotes() } }
     @Published var doorNoteDraft = ""
 
     /// The server to host on, or a beta pass link for it.
@@ -126,6 +133,8 @@ final class MacModel: ObservableObject {
     let camera = MacCamera()
     let pictures = Pictures()
     let captions = Captions()
+    /// Films and playlists played into the room.
+    let films = Films()
     let files: FileShare
     let screenShare = ScreenShare()
     let meter = MicMeter()
@@ -139,7 +148,7 @@ final class MacModel: ObservableObject {
     private enum Keys {
         static let server = "host_server", pass = "beta_pass", passOrigin = "beta_pass_origin", seenWelcome = "seen_welcome"
         static let protect = "secure", peek = "peek_while_knocking", deterrence = "capture_deterrence"
-        static let effects = "camera_effects", camera = "camera_id", mic = "mic_uid", speaker = "speaker_uid"
+        static let effects = "camera_effects", camera = "camera_id", mic = "mic_uid", speaker = "speaker_uid", notesWanted = "notes_wanted"
     }
 
     /// The model for the window; `screen` sets where a screenshot starts.
@@ -153,6 +162,7 @@ final class MacModel: ObservableObject {
         effects = d.data(forKey: Keys.effects).flatMap { try? JSONDecoder().decode(CameraEffects.self, from: $0) } ?? CameraEffects()
         cameraID = d.string(forKey: Keys.camera) ?? ""
         micUID = d.string(forKey: Keys.mic) ?? ""
+        notesWanted = d.object(forKey: Keys.notesWanted) as? Bool ?? true
         speakerUID = d.string(forKey: Keys.speaker) ?? ""
         let held = DoorHolder()
         self.held = held
@@ -164,6 +174,8 @@ final class MacModel: ObservableObject {
             return self.people.filter { !$0.you }.map { ($0.id, shownName($0)) }
         }
         files.news = { [weak self] in self?.flash($0) }
+        films.door = { held.door }
+        films.note = { [weak self] in self?.flash($0) }
         files.nameOf = { [weak self] id in self?.people.first { $0.id == id }.map(shownName) ?? guestWord }
         files.onCard = { [weak self] key, from, direct in self?.fileLine(key, from: from, direct: direct) }
         screenShare.changed = { [weak self] on, note in
@@ -258,6 +270,7 @@ final class MacModel: ObservableObject {
     }
 
     func back() {
+        forgetNotes()
         camera.stop()
         meter.stop()
         screen = .home
@@ -330,7 +343,19 @@ final class MacModel: ObservableObject {
 
     private func ended(_ end: End) {
         screenShare.stop()
-        captions.stop()
+        films.stop()
+        // Notes from what the captions kept, made once the call is over, then shown once.
+        let transcript = captions.takeTranscript()
+        captions.reset()
+        notesRoom = (false, false, false)
+        if !transcript.isEmpty {
+            makingNotes = true
+            Task { @MainActor in
+                let notes = await NoteMaker.make(transcript)
+                self.endNotes = notes
+                self.makingNotes = false
+            }
+        }
         files.forget()
         floating.hide()
         camera.door = nil
@@ -427,6 +452,9 @@ final class MacModel: ObservableObject {
         case .capture(let on):
             captureAsked = on
             applyProtection()
+        case let .notes(paid, on, lapsed):
+            notesRoom = (paid, on, lapsed)
+            keepNotes()
         }
     }
 
@@ -599,7 +627,9 @@ final class MacModel: ObservableObject {
     // MARK: Screen sharing, captions, floating video
 
     func toggleShare(sound: Bool = true) {
-        if screenShare.sharing {
+        if films.playing {
+            flash("Stop the film to share your screen.")
+        } else if screenShare.sharing {
             screenShare.stop()
         } else if let door {
             screenShare.pick(for: door, sound: sound)
@@ -607,6 +637,37 @@ final class MacModel: ObservableObject {
     }
 
     func toggleCaptions() { captions.toggle() }
+
+    /// Meeting notes are on in this room: everyone is shown.
+    var notesMark: Bool { notesRoom.paid && notesRoom.on }
+
+    /// Host of a paid room: meeting notes on or off for everyone.
+    func setNotes(_ on: Bool) { door?.setNotes(on) }
+
+    /// Keeps the call's words for notes only while every part allows it.
+    private func keepNotes() {
+        let allowed = notesRoom.paid && (notesRoom.on || notesRoom.lapsed) && notesWanted && NoteMaker.available
+        captions.keepForNotes(allowed)
+    }
+
+    /// The notes have been seen: they go.
+    func forgetNotes() {
+        endNotes = nil
+        makingNotes = false
+    }
+
+    /// Plays films into the room, if a share may start.
+    func playFilms(_ urls: [URL]) {
+        if !amModerator && room.guestShareOff {
+            flash("The host turned off screen sharing for guests.")
+            return
+        }
+        if sharingScreen {
+            flash("Stop sharing your screen to play a film.")
+            return
+        }
+        films.play(urls)
+    }
 
     func toggleFloating() {
         if floating.shown { floating.hide() } else { floating.show(self) }
@@ -721,6 +782,14 @@ final class MacModel: ObservableObject {
     func demoReaction() { floaters = [Floater(from: "ada", emoji: "👏")] }
     func demoSharing() { sharing = ["ada"] }
     func demoToast(_ text: String) { toast = text }
+    func demoNotes() {
+        endNotes = MeetingNotes(
+            points: ["Chapter six changed how the group sees the ending.", "Next month's book is still open."],
+            tasks: [NoteTask(who: "Mo", task: "Suggest three books for next month", quote: "I'll bring three ideas", quoteFound: true)],
+            partial: false
+        )
+    }
+    func demoNotesRoom() { notesRoom = (true, true, false) }
     func demoHostNote() { hostNote = "Starting at 7 sharp. Grab a cup of tea." ; doorCount = .few }
 }
 

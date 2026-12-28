@@ -3,14 +3,14 @@ import SwiftUI
 import Translation
 #endif
 
-/// Translates the captions' finished lines on this iPhone with Apple's Translation (iOS 18),
+/// Translates the captions' finished lines on this device with Apple's Translation (iOS 18),
 /// which asks first if the language has to be downloaded. Before iOS 18, lines stay as heard.
 struct TranslationHost: View {
     @ObservedObject var captions: Captions
 
     var body: some View {
         #if canImport(Translation)
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             Translator(captions: captions)
         } else {
             Color.clear.frame(width: 0, height: 0)
@@ -22,7 +22,7 @@ struct TranslationHost: View {
 }
 
 #if canImport(Translation)
-@available(iOS 18.0, *)
+@available(iOS 18.0, macOS 15.0, *)
 private struct Translator: View {
     @ObservedObject var captions: Captions
     @State private var config: TranslationSession.Configuration?

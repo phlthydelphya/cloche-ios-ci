@@ -1,7 +1,8 @@
 # XcodeGen spec for the native macOS app: `xcodegen generate` in this folder,
 # after build-macos-engine.sh. It runs on the same engine and C ABI as the iOS
 # app (rust/ios) and shares its platform-neutral Swift (ios/Cloche/Engine: Door,
-# RoomEvent, FileEvent, Captions, Effects; ios/Cloche/Model: Layout, FileShare), so
+# RoomEvent, FileEvent, Captions, Effects, Notes, Films, Translating; ios/Cloche/Model:
+# Layout, FileShare), so
 # a change to the engine's lines or the room's rules reaches both apps together.
 name: ClocheMac
 options:
@@ -30,6 +31,12 @@ targets:
       - path: ../ios/Cloche/Model/Layout.swift
         group: Shared
       - path: ../ios/Cloche/Model/FileShare.swift
+        group: Shared
+      - path: ../ios/Cloche/Engine/Notes.swift
+        group: Shared
+      - path: ../ios/Cloche/Engine/Films.swift
+        group: Shared
+      - path: ../ios/Cloche/Engine/Translating.swift
         group: Shared
     entitlements:
       path: Cloche/Cloche.entitlements
@@ -70,6 +77,7 @@ targets:
       - sdk: Foundation.framework
       - sdk: IOKit.framework
       - sdk: IOSurface.framework
+      - sdk: MediaToolbox.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: Network.framework
@@ -97,6 +105,11 @@ targets:
         OTHER_LDFLAGS:
           - $(inherited)
           - -ObjC
+          # Translation (macOS 15) and, built with Xcode 26, FoundationModels (macOS 26) are
+          # linked weakly: the app runs without them on older macOS.
+          - -weak_framework
+          - Translation
+          - $(CLOCHE_FM_LDFLAGS)
   ClocheMacTests:
     type: bundle.unit-test
     platform: macOS

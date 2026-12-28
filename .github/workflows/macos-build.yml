@@ -24,6 +24,16 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The newest Xcode here: Xcode 26 brings Apple's on-device model for meeting notes,
+      # which the app links weakly so it still runs on older macOS. Without it, notes are off.
+      - name: Use the newest Xcode
+        run: |
+          x="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -n "$x" ]; then
+            sudo xcode-select -s "$x"
+            echo "CLOCHE_FM_LDFLAGS=-weak_framework FoundationModels" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
@@ -54,21 +64,21 @@ jobs:
         run: >-
           xcodebuild -project ClocheMac.xcodeproj -scheme Cloche
           -destination 'platform=macOS,arch=arm64'
-          -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build
+          -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO CLOCHE_FM_LDFLAGS="$CLOCHE_FM_LDFLAGS" build
       # Release for both kinds of Mac: proves the Intel slice links too.
       - name: Build the universal app (Apple silicon and Intel)
         working-directory: macos
         run: |
           xcodebuild -project ClocheMac.xcodeproj -scheme Cloche -configuration Release \
             -destination 'generic/platform=macOS' -derivedDataPath build/release \
-            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO CLOCHE_FM_LDFLAGS="$CLOCHE_FM_LDFLAGS" build
           lipo -info build/release/Build/Products/Release/Cloche.app/Contents/MacOS/Cloche
       - name: Unit tests
         working-directory: macos
         run: >-
           xcodebuild -project ClocheMac.xcodeproj -scheme Cloche
           -destination 'platform=macOS,arch=arm64'
-          -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO test
+          -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO CLOCHE_FM_LDFLAGS="$CLOCHE_FM_LDFLAGS" test
       - name: Run the engine checks in the app
         working-directory: macos
         run: |

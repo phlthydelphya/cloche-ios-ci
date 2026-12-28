@@ -344,6 +344,13 @@ private struct RoomPane: View {
                 }
                 Toggle("Cover everyone's video", isOn: binding(model.room.covered) { model.coverAll($0) })
             }
+            if model.notesRoom.paid && model.isHost {
+                Section("Meeting notes") {
+                    Toggle("Meeting notes for everyone", isOn: binding(model.notesRoom.on) { model.setNotes($0) })
+                    Text("Everyone sees that notes are on. Each person's notes are made on their own device when the call ends, and only if they want them.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Screenshots") {
                 Toggle("Ask everyone to keep the room off screenshots", isOn: binding(model.captureAsked) { model.setDeterrence($0) })
                 Text("Each device that can keeps its window out of screenshots and recordings. A camera pointed at a screen still can't be stopped.")

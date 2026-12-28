@@ -9,6 +9,7 @@ struct RoomView: View {
     @State private var reacting = false
     @State private var effecting = false
     @State private var picking = false
+    @State private var pickingFilms = false
     @State private var endingForAll = false
 
     var body: some View {
@@ -24,6 +25,7 @@ struct RoomView: View {
             ZStack(alignment: .bottom) {
                 RoomStage(seats: seats, screens: screens)
                 VStack(spacing: 8) {
+                    FilmBar(films: model.films)
                     if let toast = model.toast {
                         Text(toast)
                             .font(.callout.weight(.medium))
@@ -40,6 +42,7 @@ struct RoomView: View {
             dock
         }
         .background(Cl.table)
+        .background { TranslationHost(captions: captions) }
         .animation(.easeOut(duration: 0.2), value: model.toast)
         .navigationTitle(model.roomName.isEmpty ? "Cloche" : model.roomName)
         .navigationSubtitle(model.roomCode.map { "Encrypted · room code \($0)" } ?? "Encrypted")
@@ -57,6 +60,11 @@ struct RoomView: View {
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { model.offer(urls) }
+        }
+        .background {
+            Color.clear.fileImporter(isPresented: $pickingFilms, allowedContentTypes: [.movie, .audiovisualContent], allowsMultipleSelection: true) { result in
+                if case .success(let urls) = result { model.playFilms(urls) }
+            }
         }
         .alert("Compare the room code", isPresented: $model.verifyAsked) {
             Button("OK") {}
@@ -153,7 +161,18 @@ struct RoomView: View {
                     if !model.layout.pins.isEmpty { Button("Clear My Pins") { model.layout.pins = [] } }
                     if !model.layout.hidden.isEmpty { Button("Show Everyone Again") { model.layout.hidden = [] } }
                 }
+                Section("Captions") {
+                    Picker("Translate into", selection: Binding(get: { captions.translateTo }, set: { captions.translateTo = $0 })) {
+                        Text("Don't translate").tag(String?.none)
+                        ForEach(captionLanguages, id: \.self) { code in
+                            Text(Locale.current.localizedString(forIdentifier: code) ?? code).tag(String?.some(code))
+                        }
+                    }
+                    Toggle("Meeting notes for me", isOn: $model.notesWanted)
+                }
                 Section {
+                    Button("Play a Film or Playlist…") { pickingFilms = true }
+                        .disabled(model.films.playing || model.sharingScreen)
                     Button(model.floatingShown ? "Hide Floating Video" : "Float Video Over Other Apps") { model.toggleFloating() }
                     Button(model.away ? "Come Back to the Sound" : "Step Away From the Sound") { model.stepAway() }
                     Button("Send a File…") { picking = true }.disabled(!model.files.canSend)
@@ -194,6 +213,12 @@ struct RoomView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            if model.notesMark {
+                Label("Notes on", systemImage: "note.text")
+                    .labelStyle(.titleAndIcon)
+                    .foregroundStyle(Cl.tangerine)
+                    .help("The host has meeting notes on for this room")
+            }
             if model.inviteLink != nil {
                 Button { model.copyInvite() } label: { Label("Copy Invite Link", systemImage: "link") }
                     .help("Copy the room's invite link")
@@ -496,6 +521,36 @@ struct PersonActions: View {
             }
             Button("Send to the Waiting Room") { model.sendToWaiting(person) }
             Button("Ask \(name) to Leave", role: .destructive) { model.remove(person) }
+        }
+    }
+}
+
+/// While a film plays into the room: what it is, and pause, next and stop.
+private struct FilmBar: View {
+    @ObservedObject var films: Films
+
+    var body: some View {
+        if films.playing {
+            HStack(spacing: 12) {
+                Image(systemName: "film")
+                Text(films.title.map { "Playing \($0) for the room" } ?? "Playing a film for the room")
+                    .lineLimit(1)
+                if films.left > 1 { Text("\(films.left - 1) more").foregroundStyle(.white.opacity(0.7)) }
+                Button { films.pause() } label: { Image(systemName: films.paused ? "play.fill" : "pause.fill") }
+                    .accessibilityLabel(films.paused ? "Play" : "Pause")
+                if films.left > 1 {
+                    Button { films.next() } label: { Image(systemName: "forward.end.fill") }
+                        .accessibilityLabel("Next film")
+                }
+                Button { films.stop() } label: { Image(systemName: "stop.fill") }
+                    .accessibilityLabel("Stop the film")
+            }
+            .buttonStyle(.borderless)
+            .font(.callout.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Cl.dock.opacity(0.9), in: Capsule())
         }
     }
 }

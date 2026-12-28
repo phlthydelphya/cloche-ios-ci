@@ -21,22 +21,22 @@ struct MeetingNotes: Equatable {
     var partial: Bool
 }
 
-/// Meeting notes, made on this iPhone by Apple's on-device model, from the captions' finished
+/// Meeting notes, made on this device by Apple's on-device model, from the captions' finished
 /// lines. As on Linux: only in a paid room, only while the host has them on, and only if this
 /// person wants them; the words live in memory, are handed to the model and wiped, and the
 /// notes are shown once. Nothing is sent anywhere.
 enum NoteMaker {
-    /// The model is on this iPhone and ready.
+    /// The model is on this device and ready.
     static var available: Bool {
         #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) { return SystemLanguageModel.default.isAvailable }
+        if #available(iOS 26.0, macOS 26.0, *) { return SystemLanguageModel.default.isAvailable }
         #endif
         return false
     }
 
     /// Why notes can't be made here, in words.
     static var unavailable: String {
-        "Meeting notes need Apple Intelligence, on an iPhone that has it, turned on in Settings."
+        "Meeting notes need Apple Intelligence, on \(thisDevice == "Mac" ? "a Mac" : "an iPhone") that has it, turned on in Settings."
     }
 
     /// The most transcript one round reads, in characters.
@@ -63,7 +63,7 @@ enum NoteMaker {
     static func make(_ lines: [String]) async -> MeetingNotes? {
         guard !lines.isEmpty else { return nil }
         #if canImport(FoundationModels)
-        if #available(iOS 26.0, *), available {
+        if #available(iOS 26.0, macOS 26.0, *), available {
             return try? await generate(lines)
         }
         #endif
@@ -71,7 +71,7 @@ enum NoteMaker {
     }
 
     #if canImport(FoundationModels)
-    @available(iOS 26.0, *)
+    @available(iOS 26.0, macOS 26.0, *)
     @Generable
     struct Drafted {
         @Guide(description: "The main points of the meeting, each one short sentence.")
@@ -80,7 +80,7 @@ enum NoteMaker {
         var tasks: [DraftedTask]
     }
 
-    @available(iOS 26.0, *)
+    @available(iOS 26.0, macOS 26.0, *)
     @Generable
     struct DraftedTask {
         @Guide(description: "Who will do it, as the transcript says, or Someone when it is unclear.")
@@ -90,7 +90,7 @@ enum NoteMaker {
         var quote: String
     }
 
-    @available(iOS 26.0, *)
+    @available(iOS 26.0, macOS 26.0, *)
     private static func generate(_ lines: [String]) async throws -> MeetingNotes {
         let (parts, cut) = parts(lines)
         let whole = lines.joined(separator: "\n")

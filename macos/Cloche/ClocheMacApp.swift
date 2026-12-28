@@ -115,6 +115,12 @@ struct SettingsView: View {
                 Text("The room's stage stays dark in every look, so faces read well.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                Toggle("Meeting notes for me", isOn: $model.notesWanted)
+                Text(NoteMaker.available
+                     ? "When a host of a paid room turns notes on, yours are made on this Mac when the call ends and shown once."
+                     : NoteMaker.unavailable)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 Toggle("Tell me about knocks and messages while Cloche is in the background", isOn: $alerts)
                     .onChange(of: alerts) {
                         Alerts.on = alerts
@@ -245,6 +251,8 @@ enum Launch {
             ("54-room-tools", .room, { $0.pane = .room; $0.showInspector = true }),
             ("55-room-speaker", .room, { $0.layout.view = .speaker; $0.demoToast("Invite link copied.") }),
             ("56-room-share", .room, { $0.demoSharing(); $0.pictures.demoTiles([Tile(member: "ada.share", frames: 1, width: 1920, height: 1080)]) }),
+            ("58-room-notes-on", .room, { $0.demoNotesRoom(); $0.pane = .room; $0.showInspector = true }),
+            ("62-ended-notes", .ended(.left), { $0.demoNotes() }),
             ("57-room-captions", .room, { model in
                 #if DEBUG
                 model.captions.demo([("Ada", "Chapter six changed my mind."), ("You", "Same here.")])

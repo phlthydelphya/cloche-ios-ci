@@ -39,3 +39,9 @@ func shownName(_ p: Person) -> String { p.name ?? guestWord }
 
 /// The chat thread for the whole room; a direct thread is the other person's id.
 let roomThread = "room"
+
+/// What a film or share says when the call isn't up, as on iOS (ScreenIn.swift there).
+let shareNoCall = "Your screen wasn't shared: the call isn't connected yet."
+
+/// The languages captions can be translated into, as on iOS.
+let captionLanguages = ["ar", "zh-Hans", "nl", "en", "fr", "de", "hi", "id", "it", "ja", "ko", "pl", "pt", "ru", "es", "th", "tr", "uk", "vi"]
