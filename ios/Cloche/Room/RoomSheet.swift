@@ -894,7 +894,7 @@ private struct LayoutPage: View {
         let inShare = !model.sharing.isEmpty && layout.shareView
         List {
             Section("View") {
-                ForEach(RoomView.allCases) { v in
+                ForEach(StageView.allCases) { v in
                     check(v.text, !inShare && layout.view == v) { model.setView(v) }
                 }
                 if !model.sharing.isEmpty {

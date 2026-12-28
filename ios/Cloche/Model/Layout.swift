@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// The PWA's views (LayoutControls.tsx VIEWS), as Android's Layout.kt has them.
-enum RoomView: String, CaseIterable, Identifiable {
+enum StageView: String, CaseIterable, Identifiable {
     case gallery, speaker, multiSpeaker, dynamic
     var id: String { rawValue }
     var text: String {
@@ -39,7 +39,7 @@ enum Presentation: String, CaseIterable, Identifiable {
 /// How this member lays out the room, on this iPhone only, for the visit.
 struct RoomLayout: Equatable {
     /// Dynamic on a phone: full-width rows fill the stage.
-    var view = RoomView.dynamic
+    var view = StageView.dynamic
     var order = GalleryOrder.activeSpeaker
     /// This member's pins, in pin order.
     var pins: [String] = []

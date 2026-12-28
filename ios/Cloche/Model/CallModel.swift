@@ -239,7 +239,7 @@ final class CallModel: ObservableObject {
     /// The files of the visit: their cards and how file sharing stands.
     let files = FileShare(door: { nil })
     /// The room floating in picture-in-picture.
-    let floating = Floating()
+    let floating = PictureFloat()
     /// How this member lays out the room. Kept for the visit only.
     @Published var layout = RoomLayout()
     /// The host's Screen Capture Deterrence, while in a room that asks for it.
@@ -734,7 +734,7 @@ final class CallModel: ObservableObject {
 
     // MARK: Layout
 
-    func setView(_ view: RoomView) {
+    func setView(_ view: StageView) {
         layout.view = view
         layout.shareView = layout.shareView && sharing.isEmpty
     }

@@ -9,7 +9,7 @@ import UIKit
  floats when Cloche goes to the background during a call, or when asked from Layout.
  */
 @MainActor
-final class Floating: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
+final class PictureFloat: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
     @Published private(set) var active = false
     @Published private(set) var possible = false
 
@@ -134,7 +134,7 @@ final class SampleView: UIView {
 
 /// The view the floating window rises from: the room on screen.
 struct FloatSource: UIViewRepresentable {
-    let floating: Floating
+    let floating: PictureFloat
 
     func makeUIView(context: Context) -> UIView {
         let v = UIView()
